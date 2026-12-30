@@ -142,16 +142,21 @@ async function aPaginas(file) {
 }
 
 // ---------- Vistas ----------
-const SEC = { inicio: 'Resumen', nominas: 'Nóminas', irpf: 'IRPF', convenio: 'Convenio', documentos: 'Documentos' };
+const SEC = {
+  inicio: ['Inicio', 'M4 11 12 4l8 7v9h-5v-6H9v6H4z'], nominas: ['Nóminas', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'], irpf: ['IRPF', 'M6 18 18 6M8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM16 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z'],
+  convenio: ['Convenio', 'M12 4v16M8 20h8M4 7h16M7 7l-3 7h6zM17 7l-3 7h6z'], documentos: ['Documentos', 'M4 6h6l2 2h8v11H4z']
+};
+const icono = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const anios = () => [...new Set([hoy.getFullYear() + 1, hoy.getFullYear(), hoy.getFullYear() - 1, ...S.nominas.map(n => n.y)])].sort((a, b) => b - a);
-const selY = () => `<label>Año<select id="s-anio">${anios().map(y => `<option ${y === S.y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>`;
 let pendiente = false;
 function pintarSuave() { if ($('#vista').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { pendiente = true; return; } pintar(); }
 $('#vista').addEventListener('focusout', () => setTimeout(() => { if (pendiente && S.key) { pendiente = false; pintarSuave(); } }, 50));
 function pintar() {
   if (!S.key || $('#app').hidden) return;
-  $('header').className = S.p; $('header h1').textContent = nombre(S.p);
-  $('#nav').innerHTML = Object.entries(SEC).map(([k, t]) => `<button data-ir="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  $('header').className = S.p; $('#b-quien span').textContent = nombre(S.p); $('#b-ajustes').toggleAttribute('aria-current', S.vista === 'ajustes');
+  const sa = $('#s-anio'), ops = anios().map(y => `<option ${y === S.y ? 'selected' : ''}>${y}</option>`).join(''); if (sa.dataset.o !== ops) { sa.innerHTML = ops; sa.dataset.o = ops; } sa.hidden = S.vista === 'documentos' || S.vista === 'ajustes';
+  $('#nav').innerHTML = Object.entries(SEC).map(([k, [t, d]]) => `<button data-ir="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${icono(d)}<span>${t}</span></button>`).join('');
+  const doc = S.vista === 'documentos', f = $('#b-mas'); f.hidden = !['inicio', 'nominas', 'documentos'].includes(S.vista); $('span', f).textContent = doc ? 'Documento' : 'Nómina';
   $('#vista').innerHTML = V[S.vista]();
 }
 const totalDe = (p, y) => {
@@ -167,19 +172,18 @@ const lineaNomina = n => { const a = Calc.revisar(n, perfil(n.p)), c = (filasCon
 const V = {
   inicio() {
     const y = S.y, p = S.p, l = suyas(p, y), avisos = [], de = m => l.filter(n => n.m === m).reduce((a, n) => a + (n.liq || 0), 0);
-    const h = huecos(p, y); if (h.length) avisos.push(`Falta la nómina de ${h.map(i => MES[i - 1].toLowerCase()).join(', ')}.`);
-    if (S.listo.ajustes && !perfil(p).cat) avisos.push('Falta la categoría y el nivel para comparar con el convenio. Se rellenan en Ajustes.');
-    const mal = l.filter(n => Calc.revisar(n, perfil(p)).length).length; if (mal) avisos.push(`Hay ${mal} ${mal === 1 ? 'nómina con importes que no cuadran' : 'nóminas con importes que no cuadran'}.`);
+    const h = huecos(p, y); if (h.length) avisos.push(['nominas', `Falta la nómina de ${h.map(i => MES[i - 1].toLowerCase()).join(', ')}`]);
+    if (S.listo.ajustes && !perfil(p).cat) avisos.push(['ajustes', 'Indica la categoría y el nivel para comparar con el convenio']);
+    const mal = l.filter(n => Calc.revisar(n, perfil(p)).length).length; if (mal) avisos.push(['nominas', `Hay ${mal} ${mal === 1 ? 'nómina con importes que no cuadran' : 'nóminas con importes que no cuadran'}`]);
     const max = Math.max(1, ...MES.map((_, i) => de(i + 1)));
     return `<div class="uno ${p}"><span>Neto cobrado en ${y}</span><b>${eur(l.reduce((a, n) => a + (n.liq || 0), 0))}</b></div>
-    <div class="fila entre"><button class="pri" data-nueva>Añadir nómina</button>${selY()}</div>
     ${l.length ? `<section><h2>Neto de cada mes</h2><div class="barras">${MES.map((m, i) => de(i + 1) ? `<div><i>${m.slice(0, 3)}</i><div class="pis"><span class="${p} num" style="min-width:${Math.max(4, de(i + 1) / max * 100)}%">${eur(de(i + 1))}</span></div></div>` : '').join('')}</div></section>`
-    : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Adjunta una captura o el PDF. Copias los importes, la app comprueba que cuadran y quedan guardados por persona y fecha.</p></section>`}
-    ${avisos.length ? `<section><h2>Pendiente</h2><ul style="margin:0;padding-left:20px">${avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></section>` : ''}`;
+    : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Pulsa «+ Nómina» y adjunta una captura o el PDF. Copias los importes, la app comprueba que cuadran y quedan guardados por persona y fecha.</p></section>`}
+    ${avisos.length ? `<section><h2>Pendiente</h2><div class="menu">${avisos.map(([v, t]) => `<button data-ir="${v}">${esc(t)}</button>`).join('')}</div></section>` : ''}`;
   },
   nominas() {
     const l = suyas(S.p, S.y);
-    return `<div class="fila entre">${selY()}<div class="fila"><button id="b-csv">Exportar a Excel</button><button class="pri" data-nueva>Añadir nómina</button></div></div>
+    return `<h2>Nóminas de ${S.y}</h2>
     ${l.length ? `<div class="lista">${l.map(lineaNomina).join('')}</div>` : `<section class="caja"><h3>${S.listo.nominas ? `No hay nóminas de ${esc(nombre(S.p))} en ${S.y}` : 'Cargando nóminas…'}</h3></section>`}`;
   },
   irpf() {
@@ -189,20 +193,20 @@ const V = {
     const dice = v => v > 0 ? 'a pagar' : v < 0 ? 'a devolver' : 'sin diferencia', tipo = Calc.tipoRetencion(y, { ...P[S.p], ...op }), real = t.bruto ? Calc.r2(t.retenido / t.bruto * 100) : 0;
     const fila = (a, b, c = '') => `<tr class="${c}"><td>${a}</td><td>${b}</td></tr>`;
     return `<div class="uno ${S.p}"><span>Declaración individual de ${y}</span><b>${t.bruto ? eur(Math.abs(r.resultado)) : '—'}</b><span>${t.bruto ? dice(r.resultado) : 'Añade una nómina para calcularla'}</span></div>
-    <div class="campos">${selY()}<label class="chk"><input type="checkbox" id="c-proy" ${S.proy ? 'checked' : ''}>Completar el año con una estimación</label></div>
+    <label class="chk"><input type="checkbox" id="c-proy" ${S.proy ? 'checked' : ''}>Completar el año con una estimación</label>
     ${y >= 2027 ? '<p class="mal">2027 es provisional: usa la deducción ya aprobada para 2027 y la escala vigente en 2026.</p>' : y < 2025 ? '<p class="mal">Los parámetros de la app son de 2025 en adelante. Este año es solo orientativo.</p>' : ''}
     ${hay ? `<section class="caja"><h3>${J.resultado < sep ? `Junto con ${esc(nombre(S.p === 'a' ? 'b' : 'a'))}, la conjunta` : ''}${J.resultado < sep ? ` saldría mejor por ${eur(sep - J.resultado)}` : `Por separado sale mejor por ${eur(J.resultado - sep)}`}</h3><p>Por separado: ${eur(Math.abs(sep))} ${dice(sep)} entre los dos. Conjunta: ${eur(Math.abs(J.resultado))} ${dice(J.resultado)}. La conjunta exige estar casados.</p></section>` : ''}
     
     <div class="dos" style="display:grid;gap:24px"><section><h2>Cómo sale la cuenta</h2><p class="mut">${t.cert ? 'Con el certificado de retenciones.' : t.proyectado ? `Con ${t.meses} ${t.meses === 1 ? 'mes guardado' : 'meses guardados'} y el resto estimado.` : 'Con las nóminas guardadas.'}</p>
     <table>${fila('Bruto anual', eur(r.bruto))}${fila('Seguridad Social', eur(-r.ss))}${r.sindicato ? fila('Cuota sindical', eur(-r.sindicato)) : ''}${fila('Gastos deducibles', eur(-r.gastos))}${r.reduccion ? fila('Reducción por trabajo', eur(-r.reduccion)) : ''}${r.plan ? fila('Plan de pensiones', eur(-r.plan)) : ''}${fila('Base liquidable', eur(r.base))}${fila('Cuota estatal', eur(r.cuotaE))}${fila('Cuota de Andalucía', eur(r.cuotaA))}${r.otrasDed ? fila('Otras deducciones', eur(-r.otrasDed)) : ''}${r.ded ? fila('Deducción por rentas bajas', eur(-r.ded)) : ''}${fila('IRPF del año', eur(r.cuota))}${fila('Ya retenido', eur(-r.retenido))}${fila(r.resultado >= 0 ? 'A pagar' : 'A devolver', eur(Math.abs(r.resultado)), 'tot')}</table>
     ${r.bruto ? `<p>Te retienen un ${txt(real)} % de media. El algoritmo general daría en torno a un ${txt(tipo)} % con estos datos.</p>` : ''}<p class="mut">Mínimos aplicados: ${eur(r.minE)} estatal y ${eur(r.minA)} andaluz. Es una estimación: el borrador de Hacienda es el que vale.</p></section>
-    <section><h2>Datos que la afinan</h2><form id="f-fiscal" class="campos">
+    <section><details id="d-datos" ${S.datos ? 'open' : ''}><summary><b>Ajustar con hijos, deducciones o certificado</b></summary><form id="f-fiscal" class="campos">
       <label>Hijos a cargo<input id="i-hijos" inputmode="numeric" value="${txt(h.hijos)}"></label><label>De ellos, menores de 3<input id="i-men3" inputmode="numeric" value="${txt(h.menores3)}"></label>
       <label>Cuota sindical al año<input id="i-sind" inputmode="decimal" value="${txt(f.sindicato)}"></label><label>Aportación a pensiones<input id="i-plan" inputmode="decimal" value="${txt(f.plan)}"></label><label>Otras deducciones, en euros de cuota<input id="i-otrasd" inputmode="decimal" value="${txt(f.otrasDed)}"></label>
       <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-6500" ${f.otras6500 ? 'checked' : ''}>Tiene otras rentas de más de 6.500 €</label>
       <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-cert" ${f.cert ? 'checked' : ''}>Usar el certificado de retenciones en vez de las nóminas</label>
       <label>Bruto del certificado<input id="i-cb" inputmode="decimal" value="${txt(f.bruto)}"></label><label>Seguridad Social<input id="i-cs" inputmode="decimal" value="${txt(f.ss)}"></label><label>Retenciones<input id="i-cr" inputmode="decimal" value="${txt(f.ret)}"></label>
-      <button class="pri" style="grid-column:1/-1">Guardar y recalcular</button></form>
+      <button class="pri" style="grid-column:1/-1">Guardar y recalcular</button></form></details>
       <details><summary><b>Deducciones de Andalucía que conviene mirar</b></summary><ul style="padding-left:20px"><li>Alquiler de la vivienda habitual, con requisitos de edad y renta.</li><li>Gastos educativos de los hijos.</li><li>Nacimiento o adopción, y familia numerosa.</li><li>Enfermedad celíaca, gimnasio o deporte, y gastos veterinarios.</li><li>Defensa jurídica en asuntos laborales.</li></ul><p class="mut">Comprueba los requisitos en el <a href="https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/irpf-2025/presentacion.html" target="_blank" rel="noopener">manual de la Agencia Tributaria</a> y suma el importe en «Otras deducciones».</p></details></section></div>
     <p class="mut">Obligación de declarar en la Renta 2025: más de 22.000 € con un solo pagador, o más de 15.876 € si el segundo y los demás suman más de 1.500 €. El límite de dos pagadores para ${y >= 2026 ? y : 2026} debe confirmarse en la Agencia Tributaria.</p>`;
   },
@@ -210,8 +214,7 @@ const V = {
     const y = S.y, pf = perfil(S.p), T = Calc.tablaDe(y, pf), j = (pf.jornada || 100) / 100, l = suyas(S.p, y).map(n => [n, filasConv(n)]).filter(x => x[1]?.length);
     const suma = f => f.reduce((s, x) => s + (/sector$/.test(x.que) || x.dif > -2 ? 0 : x.dif), 0), falta = l.reduce((a, [, f]) => a + suma(f), 0), suelo = l.filter(([, f]) => f.some(x => /sector$/.test(x.que) && x.dif < -2)).length;
     const tabla = f => `<table><thead><tr><th>Concepto</th><th>Convenio</th><th>Cobrado</th><th>Diferencia</th></tr></thead><tbody>${f.map(x => `<tr><td>${esc(x.que)}${x.nota ? `<br><span class="mut">${esc(txt(x.nota).replace(/(\d)\.(\d)/g, '$1,$2'))}</span>` : ''}</td><td>${eur(x.esperado)}</td><td>${eur(x.cobrado)}</td><td class="${x.dif < -2 ? 'mal' : ''}">${eur(x.dif)}</td></tr>`).join('')}</tbody></table>`;
-    return `${selY()}
-    ${y < 2025 ? `<section class="caja"><h3>No hay tablas de ${y} en la app</h3><p>Las tablas cargadas son las de 2025 y 2026.</p></section>` : !T ? `<section class="caja"><h3>Falta el puesto de ${esc(nombre(S.p))}</h3><p>Indica en Ajustes su categoría, su nivel y su porcentaje de jornada. Suelen venir en la cabecera de la nómina o en el contrato.</p><button data-ir="ajustes" class="pri">Ir a Ajustes</button></section>`
+    return `${y < 2025 ? `<section class="caja"><h3>No hay tablas de ${y} en la app</h3><p>Las tablas cargadas son las de 2025 y 2026.</p></section>` : !T ? `<section class="caja"><h3>Falta el puesto de ${esc(nombre(S.p))}</h3><p>Indica en Ajustes su categoría, su nivel y su porcentaje de jornada. Suelen venir en la cabecera de la nómina o en el contrato.</p><button data-ir="ajustes" class="pri">Ir a Ajustes</button></section>`
     : `<section><h2>${!l.length ? 'Añade una nómina para comparar' : falta < -2 ? `Hasta ${eur(-falta)} por debajo de las tablas` : 'Lo comparado llega a las tablas'}</h2>
       ${suelo ? `<p class="mal">En ${suelo} ${suelo === 1 ? 'nómina' : 'nóminas'} el sueldo fijo no llega al mínimo del convenio del sector. El de Menzies obliga a compensarlo en cómputo anual.</p>` : ''}
       <p>${esc(T.cat)}, nivel ${T.nivel}, al ${txt(pf.jornada || 100)} % de jornada. Cada mes: ${eur(T.base * j)} de base${T.funciones ? `, ${eur(T.funciones * j)} de función` : ''}${T.progresion ? `, ${eur(T.progresion * j)} de progresión` : ''}. Dos pagas extra de ${eur(T.base * j)}.</p>
@@ -223,8 +226,8 @@ const V = {
   },
   documentos() {
     const l = S.documentos.filter(d => d.p === S.p).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
-    return `<div class="fila entre"><h2>Contratos y papeles</h2><button class="pri" data-ndoc>Añadir documento</button></div>
-    ${l.length ? `<div class="lista">${l.map(d => `<button data-doc="${esc(d.id)}"><strong>${esc(d.titulo || DOCT[d.tipo])}</strong><span>${esc((d.fecha || '').split('-').reverse().join('/'))}</span><span class="mut">${DOCT[d.tipo] || 'Documento'} · ${(d.files || []).length} páginas</span></button>`).join('')}</div>` : `<section class="caja"><h3>${S.listo.documentos ? `Sin documentos de ${esc(nombre(S.p))}` : 'Cargando documentos…'}</h3><p>Guarda aquí el contrato, sus anexos o el certificado de retenciones.</p></section>`}`;
+    return `<h2>Documentos</h2>
+    ${l.length ? `<div class="lista">${l.map(d => `<button data-doc="${esc(d.id)}"><strong>${esc(d.titulo || DOCT[d.tipo])}</strong><span>${esc((d.fecha || '').split('-').reverse().join('/'))}</span><span class="mut">${DOCT[d.tipo] || 'Documento'} · ${(d.files || []).length} páginas</span></button>`).join('')}</div>` : `<section class="caja"><h3>${S.listo.documentos ? `Sin documentos de ${esc(nombre(S.p))}` : 'Cargando documentos…'}</h3><p>Pulsa «+ Documento» para guardar el contrato, sus anexos o el certificado de retenciones.</p></section>`}`;
   },
   ajustes() {
     const kb = [...S.nominas, ...S.documentos].flatMap(x => x.files || []).reduce((a, f) => a + (f.kb || 0), 0);
@@ -236,7 +239,8 @@ const V = {
       <label>Pagas<select id="pa-${p}" name="pagas"><option ${f.pagas !== 12 ? 'selected' : ''}>14</option><option ${f.pagas === 12 ? 'selected' : ''}>12</option></select></label>
       <label>Contrato<select id="c-${p}" name="contrato"><option value="indefinido">Indefinido</option><option value="temporal" ${f.contrato === 'temporal' ? 'selected' : ''}>Temporal</option></select></label>
       <label>Discapacidad<select id="d-${p}" name="disc">${[[0, 'No'], [33, '33 % o más'], [65, '65 % o más']].map(([v, t]) => `<option value="${v}" ${f.disc === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><button class="pri">Guardar</button></form>`; }).join('')}</div>
-      <section><h3>Seguridad</h3><p>Todo se cifra con vuestro código antes de guardarse. La app se bloquea tras 15 minutos sin uso. El código solo se cambia con la llave de recuperación.</p><div class="fila"><button id="b-codigo">Cambiar el código</button></div>
+      <section><h3>Más opciones</h3><div class="menu"><button id="b-csv">Exportar las nóminas a Excel</button><button id="b-codigo">Cambiar el código</button><button id="b-cerrar">Bloquear la app</button></div>
+      <p class="mut">Todo se cifra con vuestro código antes de guardarse. La app se bloquea tras 15 minutos sin uso. El código solo se cambia con la llave de recuperación.</p>
       <p class="mut">Adjuntos: ${txt((kb / 1024).toFixed(1))} MB de unos 1.000.</p></section>`;
   }
 };
@@ -250,7 +254,7 @@ function abrirHoja(clase, d) { H = { clase, d: structuredClone(d), pags: (d.file
 const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
 function pintarHoja() {
   const { d, clase } = H, nom = clase === 'nomina', viejo = !!d.id;
-  hoja.innerHTML = `<form class="hoja" id="f-hoja" novalidate><div class="fila entre"><h2>${nom ? (viejo ? 'Nómina' : 'Añadir nómina') : (viejo ? 'Documento' : 'Añadir documento')}</h2><button type="button" id="h-cerrar">Cerrar</button></div>
+  hoja.innerHTML = `<form class="hoja" id="f-hoja" novalidate><div class="barra ${d.p}"><h2>${nom ? (viejo ? 'Nómina' : 'Añadir nómina') : (viejo ? 'Documento' : 'Añadir documento')}</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div>
   <div id="h-salir" class="caja" hidden><p>Hay cambios sin guardar.</p><div class="fila"><button type="button" class="pel" id="h-descartar">Descartar</button><button type="button" id="h-seguir">Seguir editando</button></div></div>
   <div class="campos"><label>De quién<select id="h-p">${opt({ a: nombre('a'), b: nombre('b') }, d.p)}</select></label>
   ${nom ? `<label>Mes<select id="h-m">${opt(Object.fromEntries(MES.map((m, i) => [i + 1, m])), d.m)}</select></label><label>Año<input id="h-y" inputmode="numeric" value="${d.y}"></label><label>Tipo<select id="h-tipo">${opt(TIPO, d.tipo)}</select></label>`
@@ -261,8 +265,9 @@ function pintarHoja() {
   ${nom ? `<section><h3>Conceptos cobrados</h3><div id="h-con"></div><button type="button" id="h-mas">Añadir concepto</button></section>
   <section><h3>Totales</h3><div class="campos">${[['dev', 'Total devengado'], ['ss', 'Seguridad Social del trabajador'], ['irpfPct', 'IRPF, en %'], ['irpf', 'IRPF, en euros'], ['ded', 'Total deducciones'], ['liq', 'Líquido a percibir'], ['baseIrpf', 'Base de IRPF'], ['baseCC', 'Base contingencias comunes'], ['baseCP', 'Base contingencias profesionales'], ['dias', 'Días del mes (30 si completo)']].map(([k, t]) => `<label>${t}<input id="h-${k}" data-n="${k}" inputmode="decimal" value="${txt(d[k])}"></label>`).join('')}</div><div id="h-rev" class="mal"></div></section>` : ''}
   <label>Notas<textarea id="h-nota" rows="${nom ? 2 : 5}">${esc(d.nota)}</textarea></label>
-  <p id="h-err" class="mal" role="alert"></p><div class="fila"><button class="pri" id="h-ok">Guardar</button>${viejo ? '<button type="button" class="pel" id="h-borrar">Borrar</button>' : ''}</div>
-  <div id="h-conf" class="caja" hidden><p>Se borran los datos y sus capturas. No se puede deshacer.</p><button type="button" class="pel" id="h-borrar2">Borrar para siempre</button></div></form>`;
+  ${viejo ? '<button type="button" class="pel" id="h-borrar">Borrar</button>' : ''}
+  <div id="h-conf" class="caja" hidden><p>Se borran los datos y sus capturas. No se puede deshacer.</p><button type="button" class="pel" id="h-borrar2">Borrar para siempre</button></div>
+  <div class="pie"><p id="h-err" class="mal" role="alert"></p><button class="pri" id="h-ok">Guardar</button></div></form>`;
   pintarMinis(); if (nom) { pintarCon(); revisarHoja(); }
 }
 function pintarCon() { $('#h-con').innerHTML = (H.d.conceptos ||= []).map((c, i) => `<div class="con" data-i="${i}"><div class="campos"><label>Concepto<input id="hc-n${i}" data-c="n" value="${esc(c.n)}"></label><label>Qué es<select id="hc-k${i}" data-c="clave">${opt(Calc.CLAVES, c.clave)}</select></label><label>Unidades<input id="hc-u${i}" data-c="u" inputmode="decimal" value="${txt(c.u)}"></label><label>Importe<input id="hc-i${i}" data-c="imp" inputmode="decimal" value="${txt(c.imp)}"></label></div><button type="button" class="plano" data-qc="${i}" aria-label="Quitar concepto">✕</button></div>`).join('') || '<p class="mut">Ninguno todavía.</p>'; }
@@ -334,12 +339,14 @@ function csv() {
 $('#app').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
   if (D.ir) { S.vista = D.ir; pintar(); scrollTo(0, 0); } else if (b.id === 'b-quien') portada(); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
-  else if ('nueva' in D) { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
-  else if ('ndoc' in D) abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
+  else if (b.id === 'b-mas' && S.vista === 'documentos') abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
+  else if (b.id === 'b-mas') { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
   else if (D.nomina) abrirHoja('nomina', S.nominas.find(n => n.id === D.nomina)); else if (D.doc) abrirHoja('documento', S.documentos.find(n => n.id === D.doc));
   else if (b.id === 'b-csv') csv();
 });
-$('#vista').addEventListener('change', e => { if (e.target.id === 's-anio') { S.y = +e.target.value; pintar(); } if (e.target.id === 'c-proy') { S.proy = e.target.checked; pintar(); } });
+$('#s-anio').addEventListener('change', e => { S.y = +e.target.value; pintar(); });
+$('#vista').addEventListener('toggle', e => { if (e.target.id === 'd-datos') S.datos = e.target.open; }, true);
+$('#vista').addEventListener('change', e => { if (e.target.id === 'c-proy') { S.proy = e.target.checked; pintar(); } });
 $('#vista').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, v = id => num($('#' + id).value), b = $('.pri', f); b.disabled = true;
   try {

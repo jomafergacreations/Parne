@@ -5,10 +5,6 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,p{margin:0}h1{font-size:20px;font-weight:800}h2{font-size:28px;font-weight:800;line-height:1.1}h3{font-size:18px;font-weight:700}
 [hidden]{display:none!important}
-header{display:flex;gap:4px;align-items:center;padding:10px 16px}header h1{flex:1}
-nav{display:flex;gap:4px;padding:0 12px;overflow-x:auto;border-bottom:1px solid var(--lin);position:sticky;top:0;background:var(--bg);z-index:2}
-nav button{background:none;border:0;border-bottom:4px solid transparent;border-radius:0;color:var(--mut);padding:0 8px;flex:none}
-nav button[aria-current=page]{color:var(--ink);border-color:var(--a)}
 main{padding:20px 16px 72px;max-width:1080px;margin:auto;display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
 button,.bt,select,input,textarea{font:inherit;color:inherit;min-height:44px;border-radius:8px}
 button,.bt{border:1px solid var(--ink);background:var(--bg);padding:8px 16px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
@@ -24,8 +20,6 @@ label{display:grid;gap:4px;font-size:14px;font-weight:500}label.chk{display:flex
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:-20px -16px 0}
 .duo>div{padding:22px 16px;display:grid;gap:4px;align-content:start}.duo b{font-size:clamp(26px,7vw,46px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
 .a{background:var(--a);color:var(--a-t)}.b{background:var(--b);color:var(--b-t)}
-.seg{display:flex;border:1px solid var(--ink);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;flex:1}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}.seg button.a[aria-pressed=true]{background:var(--a);color:var(--a-t)}.seg button.b[aria-pressed=true]{background:var(--b);color:var(--b-t)}
 section{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .barras{display:grid;gap:8px}.barras>div{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px;align-items:center}
 .barras span{display:block;height:24px;border-radius:0 4px 4px 0;padding:0 8px;font-size:14px;line-height:24px;white-space:nowrap;width:max-content}
@@ -51,11 +45,27 @@ canvas.tapa{width:100%;touch-action:none;border:1px solid var(--ink);cursor:cros
 .resp{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:760px){.dos{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.duo>div{padding:36px 28px}.duo{margin-inline:0;margin-top:0}}
 @media(max-width:600px){table{font-size:14px}th,td{padding:8px 3px}table .mut,th{font-size:13px}td:first-child{overflow-wrap:anywhere}}
-.seg button:not([aria-pressed=true]){background:var(--bg);color:var(--mut);font-weight:500}
 .num,.duo b,.gran,table{font-variant-numeric:normal}a{color:inherit}#aviso{pointer-events:none}
 .quien{position:fixed;inset:0;display:grid;grid-template-rows:1fr 1fr}.quien button{border:0;border-radius:0;font-size:clamp(64px,20vw,140px);font-weight:800;line-height:1;letter-spacing:-.02em}
 .quien button.a,header.a{background:var(--a);color:var(--a-t)}.quien button.b,header.b{background:var(--b);color:var(--b-t)}.quien button:focus-visible{outline-offset:-8px;outline-color:currentColor}
-header button.plano{background:none;padding:8px}header h1{font-size:26px}
 .uno{padding:8px 0 0;display:grid;gap:4px}.uno.a,.uno.b{background:none;color:inherit}.uno b{font-size:clamp(40px,12vw,64px);font-weight:800;line-height:1.05}
 @media(min-width:760px){.quien{grid-template:1fr/1fr 1fr}}
 #puerta .campo img{margin-left:-22px}
+/* Móvil: persona y año arriba, secciones abajo */
+svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header{display:flex;gap:8px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;position:sticky;top:0;z-index:3}header h1{flex:1}
+header button,header select{background:none;border:0;color:inherit;min-width:44px;padding:4px}header select{width:auto;font-weight:700;flex:none}header option{color:#0b0f0d;background:#fff}
+#b-quien{font-size:26px;font-weight:800;margin-left:-4px;justify-content:start;max-width:100%}#b-quien span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav{position:fixed;inset:auto 0 0;z-index:3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--lin);padding:4px max(4px,calc(50vw - 300px)) calc(4px + env(safe-area-inset-bottom))}
+nav button{background:none;border:0;padding:6px 0;min-height:54px;flex-direction:column;gap:2px;font-size:12px;font-weight:500;line-height:1.2;color:var(--mut)}
+nav button[aria-current=page]{color:var(--ink);font-weight:800}nav button[aria-current=page] svg{stroke-width:2.8}
+main{padding-bottom:calc(152px + env(safe-area-inset-bottom))}
+#b-mas{position:fixed;right:max(16px,calc(50vw - 524px));bottom:calc(76px + env(safe-area-inset-bottom));z-index:3;min-height:52px;border-radius:26px;padding:0 20px 0 14px;gap:6px}
+#aviso{bottom:calc(140px + env(safe-area-inset-bottom))}#puerta~#aviso{z-index:9}
+.menu{display:grid;border:1px solid var(--lin);border-radius:8px;overflow:hidden}.menu button{border:0;border-radius:0;justify-content:space-between;text-align:start;gap:12px;font-weight:500;min-height:52px}
+.menu button+button{border-top:1px solid var(--lin)}.menu button::after{content:"";width:9px;height:9px;flex:none;border:solid var(--mut);border-width:2px 2px 0 0;rotate:45deg}.menu button:focus-visible{outline-offset:-3px}
+summary{min-height:44px;padding:10px 0;cursor:pointer}details[open]>summary{margin-bottom:8px}
+.hoja{padding-top:0;padding-bottom:0}.hoja>h2:first-child,.hoja>.fila:first-child{padding-top:calc(16px + env(safe-area-inset-top))}.hoja:not(form){padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.barra{position:sticky;top:0;z-index:2;margin:0 -16px;padding:calc(8px + env(safe-area-inset-top)) 8px 8px 16px;display:flex;align-items:center;justify-content:space-between}.barra h2{font-size:22px}.barra button{background:none}
+.pie{position:sticky;bottom:0;z-index:2;margin:0 -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--lin);display:grid;gap:8px}.pie button{min-height:50px}
+#puerta .campo{padding-top:calc(20px + env(safe-area-inset-top))}

@@ -9,22 +9,22 @@
 <link rel="apple-touch-icon" href="icono-180.png">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="estilo.css?v=2">
+<link rel="stylesheet" href="estilo.css?v=3">
 </head>
 <body>
 <div id="puerta"></div>
 <div id="app" hidden>
   <header>
-    <h1></h1>
-    <button id="b-quien" class="plano">Cambiar</button>
-    <button id="b-ajustes" class="plano" data-ir="ajustes">Ajustes</button>
-    <button id="b-cerrar" class="plano">Bloquear</button>
+    <h1><button id="b-quien" aria-label="Cambiar de persona"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></h1>
+    <select id="s-anio" aria-label="Año"></select>
+    <button id="b-ajustes" data-ir="ajustes" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM9 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></svg></button>
   </header>
-  <nav id="nav" aria-label="Secciones"></nav>
   <p id="estado" role="status" hidden></p>
   <main id="vista"></main>
+  <button id="b-mas" class="pri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span></span></button>
+  <nav id="nav" aria-label="Secciones"></nav>
 </div>
 <dialog id="hoja"></dialog>
 <div id="aviso" role="status" aria-live="polite"></div>
@@ -32,6 +32,6 @@
 <script src="vendor/nube.js"></script>
 <script src="calc.js"></script>
 <script src="cripto.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
