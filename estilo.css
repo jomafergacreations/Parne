@@ -95,3 +95,5 @@ details[open]>:not(summary){animation:sube .3s}
 @keyframes sube{from{opacity:0;translate:0 14px}}@keyframes crece{from{clip-path:inset(0 100% 0 0)}}@keyframes bota{40%{scale:1.22}}@keyframes sale{from{opacity:0;scale:.6}}
 @keyframes hoja{from{translate:0 60px;opacity:0}}@keyframes velo{from{opacity:0}}@keyframes abajo{from{translate:0 var(--y,100%)}}@keyframes no{20%,60%{translate:-8px}40%,80%{translate:8px}}@keyframes late{to{opacity:.85}}
 @media print{body>:not(dialog){display:none!important}dialog{position:static;width:100%;height:auto;max-height:none;overflow:visible}.pie,#h-cerrar{display:none}.barra{position:static}section{break-inside:avoid}}
+#nueva{display:block;width:100%;border:0;border-radius:0;background:var(--ink);color:var(--bg);font-weight:700;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}#nueva[hidden]{display:none}#c-version .fila{display:flex;flex-wrap:wrap;gap:8px}.ver{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+body:has(#f-crear) #nueva{display:none}

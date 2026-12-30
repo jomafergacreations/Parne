@@ -34,7 +34,44 @@ function entrarComo(p) {
   S.p = p; S.vista = 'inicio';
   const b = $(`[data-entra=${p}]`); $$('.quien button').forEach(x => x.style.viewTransitionName = ''); if (b) b.style.viewTransitionName = 'persona';
   suave(() => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); });
+  setTimeout(contarNovedades, 700);
 }
+// ---------- Versión y actualizaciones ----------
+// El número sale de index.html (app.js?v=N); la última publicada, de version.json, que se pide siempre sin caché
+const VERSION = +new URL(document.currentScript.src).searchParams.get('v') || 0;
+let novedades = [];
+const ultima = () => Math.max(0, ...novedades.map(n => n.v));
+async function buscarVersion() {
+  const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw Error('version'); novedades = await r.json();
+  $('#nueva').hidden = !(ultima() > VERSION); return ultima() > VERSION;
+}
+async function actualizar() {
+  $('#nueva').disabled = true; $('#nueva').textContent = 'Actualizando…';
+  try { await fetch(location.pathname, { cache: 'reload' }); } catch {}
+  location.replace(location.pathname + '?v=' + ultima());
+}
+async function pulsarVersion(b) {
+  if (ultima() > VERSION) return actualizar();
+  const antes = b.textContent; b.disabled = true; b.textContent = 'Buscando…';
+  try { if (await buscarVersion()) { b.textContent = `Actualizar a la versión ${ultima()}`; } else { b.textContent = antes; avisar(`Ya tienes la última versión, la ${VERSION}`); } }
+  catch { b.textContent = antes; avisar('No se ha podido comprobar. Revisa la conexión.'); }
+  b.disabled = false;
+}
+const botonVersion = () => `<button type="button" data-version>${ultima() > VERSION ? `Actualizar a la versión ${ultima()}` : 'Buscar actualización'}</button>`;
+const listaNovedades = l => l.map(n => `<section><h3>Versión ${n.v}</h3><p class="mut">${esc(n.fecha)}</p><ul>${n.cambios.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>`).join('');
+function hojaNovedades(l = novedades.filter(n => n.v <= VERSION)) {
+  H = { clase: 'novedades', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = `<div class="hoja"><div class="barra ${S.p}"><h2>Novedades</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div>${listaNovedades(l) || '<p>No se han podido cargar.</p>'}</div>`;
+  if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0;
+}
+// Una sola vez por dispositivo y versión, al entrar en un perfil
+function contarNovedades() {
+  try { const v = +localStorage.getItem('parne-version') || 0, l = novedades.filter(n => n.v <= VERSION && n.v > v); if (!l.length || hoja.open || $('#app').hidden) return; hojaNovedades(l); localStorage.setItem('parne-version', VERSION); } catch {}
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-version],#nueva,#b-novedades'); if (!b) return; if (b.id === 'nueva') actualizar(); else if (b.id === 'b-novedades') hojaNovedades(); else pulsarVersion(b); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarVersion().catch(() => {}); });
+buscarVersion().catch(() => {});
+
 async function arrancar() {
   puerta('Parné', '<p>Abriendo…</p>');
   if (!Cripto.disponible()) return puerta('Parné', '<p>Este navegador no permite cifrar los datos, así que la app no se puede abrir aquí. Prueba con otro navegador actualizado.</p>');
@@ -45,7 +82,7 @@ async function arrancar() {
 }
 function pedirCodigo() {
   puerta('Parné', `<form id="f-entrar" class="cuerpo" style="padding:0;width:100%"><label>Código de acceso<input id="codigo-pass" type="password" autocomplete="current-password" required></label>
-    <button class="pri">Entrar</button><p id="e-puerta" class="mal" role="alert"></p><button type="button" id="b-olvido" class="plano">Cambiar el código con la llave de recuperación</button></form>`);
+    <button class="pri">Entrar</button><p id="e-puerta" class="mal" role="alert"></p><button type="button" id="b-olvido" class="plano">Cambiar el código con la llave de recuperación</button></form><p class="mut ver">Versión ${VERSION} ${botonVersion()}</p>`);
   let fallos = 0;
   $('#f-entrar').onsubmit = async e => {
     e.preventDefault(); const b = $('#f-entrar .pri'), er = $('#e-puerta'); b.disabled = true; er.textContent = '';
@@ -254,7 +291,8 @@ const V = {
       <label>Discapacidad<select id="d-${p}" name="disc">${[[0, 'No'], [33, '33 % o más'], [65, '65 % o más']].map(([v, t]) => `<option value="${v}" ${f.disc === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><button class="pri">Guardar</button></form>`; }).join('')}</div>
       <section><h3>Más opciones</h3><div class="menu"><button id="b-csv">Exportar las nóminas a Excel</button><button id="b-codigo">Cambiar el código</button><button id="b-cerrar">Bloquear la app</button></div>
       <p class="mut">Todo se cifra con vuestro código antes de guardarse. La app se bloquea tras 15 minutos sin uso. El código solo se cambia con la llave de recuperación.</p>
-      <p class="mut">Adjuntos: ${txt((kb / 1024).toFixed(1))} MB de unos 1.000.</p></section>`;
+      <p class="mut">Adjuntos: ${txt((kb / 1024).toFixed(1))} MB de unos 1.000.</p></section>
+    <section class="caja" id="c-version"><h3>Versión ${VERSION}</h3><div class="fila">${botonVersion()}<button type="button" id="b-novedades" class="plano">Ver novedades</button></div></section>`;
   }
 };
 

@@ -8,3 +8,7 @@ Nóminas, contratos, IRPF y convenio para dos personas. Página estática con lo
 - `calc.js`: IRPF y convenio. `cripto.js`: cifrado. `app.js`: pantallas.
 
 El código de acceso y los datos no están en este repositorio. No borres `acceso/puerta` ni `seguridad/llave` en Firestore: sin ellos los datos no se pueden recuperar.
+
+## Publicar una versión
+
+Sube el número `?v=` de todos los archivos en `index.html` y añade la misma versión, con sus cambios, al principio de `version.json`.
