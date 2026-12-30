@@ -11,10 +11,10 @@ const txt = n => n == null || n === '' ? '' : String(n).replace('.', ',');
 const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(x => x.toString(36).padStart(2, '0')).join('');
 const hoy = new Date();
 
-const S = { key: null, nombres: {}, vista: 'inicio', p: 'a', y: hoy.getFullYear(), proy: true, nominas: [], documentos: [], ajustes: {}, listo: {} };
+const S = { calc: {}, key: null, nombres: {}, vista: 'inicio', p: 'a', y: hoy.getFullYear(), proy: true, nominas: [], documentos: [], ajustes: {}, listo: {} };
 let db, puertaDoc, bajas = [], reloj, hojaSucia = false;
 
-const avisar = t => { const a = $('#aviso'); a.textContent = t; clearTimeout(avisar.t); avisar.t = setTimeout(() => a.textContent = '', 5000); };
+const avisar = t => { const a = $('#aviso'); a.innerHTML = `${/^(Guardado|Borrado|Quitado|Nada|Llave copiada)/.test(t) ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}<span>${esc(t)}</span>`; clearTimeout(avisar.t); avisar.t = setTimeout(() => a.textContent = '', $('svg', a) ? 2600 : 5000); };
 const fallo = e => ({ 'resource-exhausted': 'Se ha llegado al límite gratuito de hoy. Vuelve a probar mañana.', 'permission-denied': 'No hay permiso para acceder a los datos. Bloquea la app y vuelve a entrar.', 'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos y repite.' })[e?.code] || 'No se ha podido completar. Comprueba la conexión y repite.';
 const malaClave = e => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].includes(e?.code) || e?.name === 'OperationError';
 const nombre = p => S.nombres[p] || (p === 'a' ? 'Persona 1' : 'Persona 2');
@@ -32,7 +32,7 @@ function portada(de) {
 function entrarComo(p) {
   if (!S.key) return arrancar();
   S.p = p; S.vista = 'inicio';
-  pasar(p, `[data-entra=${p}]`, () => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); }, 'header').then(contarNovedades);
+  pasar(p, `[data-entra=${p}]`, () => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); }, 'header').then(() => { contarNovedades(); if (!hoja.open) avisarVac(); });
 }
 // ---------- Versión y actualizaciones ----------
 // El número sale de index.html (app.js?v=N); la última publicada, de version.json, que se pide siempre sin caché
@@ -121,8 +121,8 @@ function cambiarCodigo() {
 $('#puerta').addEventListener('click', e => { if (e.target.id === 'otra') arrancar(); else if (e.target.dataset.entra) entrarComo(e.target.dataset.entra); });
 
 function bloquear(seguir = arrancar) {
-  bajas.forEach(f => f()); bajas = []; Nube.salir(); S.key = null; Object.assign(S, { nombres: {},  nominas: [], documentos: [], ajustes: {}, listo: {} });
-  hojaSucia = false; $('#hoja').close(); $('#hoja').innerHTML = ''; $('#vista').innerHTML = ''; $('#app').hidden = true; fotos.forEach(u => URL.revokeObjectURL(u)); fotos.clear(); seguir();
+  bajas.forEach(f => f()); bajas = []; Nube.salir(); S.key = null; Object.assign(S, { calc: {}, nombres: {},  nominas: [], documentos: [], ajustes: {}, listo: {} });
+  hojaSucia = false; $('#visor').close(); $('#visor').innerHTML = ''; $('#hoja').close(); $('#hoja').innerHTML = ''; $('#vista').innerHTML = ''; $('#app').hidden = true; fotos.forEach(u => URL.revokeObjectURL(u)); fotos.clear(); seguir();
 }
 let ultimo = Date.now();
 for (const ev of ['pointerdown', 'keydown', 'input']) addEventListener(ev, () => ultimo = Date.now(), true);
@@ -162,7 +162,7 @@ async function foto(a) {
   const u = URL.createObjectURL(new Blob([await Cripto.leerBytes(S.key, { iv: a.iv, ct: t.map(x => x.data().d).join('') })], { type: 'image/jpeg' })); fotos.set(a.f, u); return u;
 }
 const aJpeg = (cv, q = .78) => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('imagen')), 'image/jpeg', q));
-const lienzo = (w, h) => { const k = Math.min(1, 1900 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x, k]; };
+const lienzo = (w, h) => { const k = Math.min(1, 2300 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x, k]; };
 let pdfjs;
 const cargarPdf = () => pdfjs ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/pdf.min.js'; s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; ok(pdfjsLib); }; s.onerror = no; document.head.append(s); });
 // Abre el PDF en el móvil. Si tiene contraseña, prueba con los DNI guardados y, si no valen, la pide
@@ -208,7 +208,7 @@ async function aPaginas(file, h, avisa = () => {}) {
     let sinTexto = 0;
     for (let i = 1; i <= d.numPages; i++) {
       avisa(`Preparando página ${i} de ${d.numPages}…`);
-      const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1700 / Math.max(v0.width, v0.height) }), [c, g] = lienzo(v.width, v.height); await pg.render({ canvasContext: g, viewport: v }).promise; paginas.push(await aJpeg(c));
+      const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 2300 / Math.max(v0.width, v0.height) }), [c, g] = lienzo(v.width, v.height); await pg.render({ canvasContext: g, viewport: v }).promise; paginas.push(await aJpeg(c));
       const T = pg.getViewport({ scale: 1 }).transform, tz = (await pg.getTextContent()).items.filter(z => z.str?.trim()).map(z => { const m = pdfjsLib.Util.transform(T, z.transform); return { t: z.str, x: m[4], x2: m[4] + z.width, y: m[5], h: z.height || 8 }; });
       if (tz.reduce((a, z) => a + z.t.length, 0) > 60) lineas.push(...Leer.lineas(tz)); else if (i <= max) { sinTexto++; }
     }
@@ -228,8 +228,13 @@ async function aPaginas(file, h, avisa = () => {}) {
 // ---------- Vistas ----------
 const SEC = {
   inicio: ['Inicio', 'M4 11 12 4l8 7v9h-5v-6H9v6H4z'], nominas: ['Nóminas', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'], irpf: ['IRPF', 'M6 18 18 6M8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM16 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z'],
-  convenio: ['Convenio', 'M12 4v16M8 20h8M4 7h16M7 7l-3 7h6zM17 7l-3 7h6z'], documentos: ['Documentos', 'M4 6h6l2 2h8v11H4z']
+  vacaciones: ['Vacaciones', 'M12 4a8 8 0 0 1 8 8H4a8 8 0 0 1 8-8zM12 12v6a2 2 0 0 0 4 0M12 2v2'], mas: ['Más', 'M5 12h.01M12 12h.01M19 12h.01']
 };
+const MASV = {
+  calcula: ['Calculadora de IRPF', 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01'], vida: ['Vida laboral', 'M4 8h16v12H4zM9 8V4h6v4M4 13h16'],
+  convenio: ['Convenio', 'M12 4v16M8 20h8M4 7h16M7 7l-3 7h6zM17 7l-3 7h6z'], documentos: ['Documentos', 'M4 6h6l2 2h8v11H4z'], ajustes: ['Ajustes', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM9 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z']
+};
+const enNav = v => SEC[v] ? v : 'mas';
 const icono = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const anios = () => [...new Set([hoy.getFullYear() + 1, hoy.getFullYear(), hoy.getFullYear() - 1, ...S.nominas.map(n => n.y)])].sort((a, b) => b - a);
 let pendiente = false;
@@ -237,12 +242,12 @@ function pintarSuave() { if ($('#vista').contains(document.activeElement) && /IN
 $('#vista').addEventListener('focusout', () => setTimeout(() => { if (pendiente && S.key) { pendiente = false; pintarSuave(); } }, 50));
 function pintar() {
   if (!S.key || $('#app').hidden) return;
-  $('header').className = S.p; $('#b-quien span').textContent = nombre(S.p); $('#b-ajustes').toggleAttribute('aria-current', S.vista === 'ajustes');
-  const sa = $('#s-anio'), ops = anios().map(y => `<option ${y === S.y ? 'selected' : ''}>${y}</option>`).join(''); if (sa.dataset.o !== ops) { sa.innerHTML = ops; sa.dataset.o = ops; } sa.hidden = S.vista === 'documentos' || S.vista === 'ajustes';
-  $('#nav').style.setProperty('--i', Object.keys(SEC).indexOf(S.vista)); $('#nav').classList.toggle('sin', !SEC[S.vista]);
-  const act = $('#nav [aria-current]')?.dataset.ir; if (act !== S.vista || !$('#nav').children.length) $('#nav').innerHTML = Object.entries(SEC).map(([k, [t, d]]) => `<button data-ir="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${icono(d)}<span>${t}</span></button>`).join('');
-  const doc = S.vista === 'documentos', f = $('#b-mas'); f.hidden = !['inicio', 'nominas', 'documentos'].includes(S.vista); $('span', f).textContent = doc ? 'Documento' : 'Nómina';
-  $('#vista').innerHTML = V[S.vista]();
+  $('header').className = S.p + (scrollY > 6 ? ' alto' : ''); $('#b-quien span').textContent = nombre(S.p); $('#b-ajustes').toggleAttribute('aria-current', S.vista === 'ajustes');
+  const sa = $('#s-anio'), ops = anios().map(y => `<option ${y === S.y ? 'selected' : ''}>${y}</option>`).join(''); if (sa.dataset.o !== ops) { sa.innerHTML = ops; sa.dataset.o = ops; } sa.hidden = ['documentos', 'ajustes', 'mas', 'vida'].includes(S.vista);
+  $('#nav').style.setProperty('--i', Object.keys(SEC).indexOf(enNav(S.vista))); $('#nav').dataset.p = S.p;
+  const act = $('#nav [aria-current]')?.dataset.ir; if (act !== enNav(S.vista) || !$('#nav').children.length) $('#nav').innerHTML = Object.entries(SEC).map(([k, [t, d]]) => `<button data-ir="${k}" ${enNav(S.vista) === k ? 'aria-current="page"' : ''}>${icono(d)}<span>${t}</span></button>`).join('');
+  const doc = S.vista === 'documentos', f = $('#b-mas'); f.hidden = !['inicio', 'nominas', 'documentos', 'vacaciones'].includes(S.vista); $('span', f).textContent = doc ? 'Documento' : S.vista === 'vacaciones' ? 'Vacaciones' : 'Nómina';
+  $('#vista').innerHTML = (MASV[S.vista] ? '<button class="plano vuelve" data-ir="mas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>Más</button>' : '') + V[S.vista]();
 }
 const totalDe = (p, y) => {
   const r = Calc.resumen(suyas(p, y), perfil(p), S.proy, fiscal(p, y).mesesFd), f = fiscal(p, y);
@@ -259,16 +264,26 @@ const filasConv = n => Calc.convenio(n, perfil(n.p));
 const lineaNomina = n => { const a = Calc.revisar(n, perfil(n.p)), c = (filasConv(n) || []).filter(f => f.dif < -2);
   return `<button data-nomina="${esc(n.id)}"><strong>${MES[n.m - 1]}${n.tipo === 'mensual' ? '' : ' · ' + TIPO[n.tipo]}</strong><strong class="num">${eur(n.liq)}</strong><span class="mut">${eur(n.dev)} brutos · IRPF ${n.irpfPct == null ? '—' : txt(n.irpfPct) + ' %'} · ${(n.files || []).length} ${(n.files || []).length === 1 ? 'captura' : 'capturas'}</span>${a.length || c.length ? `<span class="mal">${a.length ? 'Hay importes que no cuadran. ' : ''}${c.length ? 'Algo queda por debajo del convenio.' : ''}</span>` : ''}</button>`; };
 
+const HOY = () => { const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`; };
+const dmy = f => (f || '').split('-').reverse().join('/'), corta = f => { const [, m, d] = f.split('-'); return `${+d} ${MES[m - 1].slice(0, 3).toLowerCase()}`; };
+const vida = p => ({ tramos: [], ...S.ajustes['vida_' + p] });
+const todasVac = p => S.ajustes['vac_' + p]?.l || [];
+const vacs = (p, y) => todasVac(p).filter(x => x.de.slice(0, 4) <= y && x.a.slice(0, 4) >= y).sort((a, b) => a.de.localeCompare(b.de));
+// null si coinciden, o si la otra persona aún no ha puesto vacaciones ese año. El cese de la otra persona cuenta como tiempo libre
+const noCuadra = (x, p) => { const o = p === 'a' ? 'b' : 'a', y = +x.de.slice(0, 4), l = [...new Set([...vacs(o, y), ...vacs(o, +x.a.slice(0, 4))])]; if (!l.length) return null; const c = Fechas.coincide(x, l); return c.todo ? null : c; };
+
 const V = {
   inicio() {
     const y = S.y, p = S.p, l = suyas(p, y), avisos = [], de = m => l.filter(n => n.m === m).reduce((a, n) => a + (n.liq || 0), 0);
     const h = huecos(p, y); if (h.length) avisos.push(['nominas', `Falta la nómina de ${h.map(i => MES[i - 1].toLowerCase()).join(', ')}`]);
     if (S.listo.ajustes && !perfil(p).cat) avisos.push(['ajustes', 'Indica la categoría y el nivel para comparar con el convenio']);
     const mal = l.filter(n => Calc.revisar(n, perfil(p)).length).length; if (mal) avisos.push(['nominas', `Hay ${mal} ${mal === 1 ? 'nómina con importes que no cuadran' : 'nóminas con importes que no cuadran'}`]);
+    const sola = vacs(p, y).filter(x => x.tipo === 'vac' && noCuadra(x, p)).length; if (sola) avisos.push(['vacaciones', `${sola === 1 ? 'Unas vacaciones no coinciden' : 'Hay vacaciones que no coinciden'} con las de ${nombre(p === 'a' ? 'b' : 'a')}`]);
     const max = Math.max(1, ...MES.map((_, i) => de(i + 1)));
     return `<div class="uno ${p}"><span>Neto cobrado en ${y}</span><b data-cuenta="${l.reduce((a, n) => a + (n.liq || 0), 0)}">${eur(l.reduce((a, n) => a + (n.liq || 0), 0))}</b></div>
     ${l.length ? `<section><h2>Neto de cada mes</h2><div class="barras">${MES.map((m, i) => de(i + 1) ? `<div><i>${m.slice(0, 3)}</i><div class="pis"><span class="${p} num" style="min-width:${Math.max(4, de(i + 1) / max * 100)}%">${eur(de(i + 1))}</span></div></div>` : '').join('')}</div></section>`
     : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Pulsa «+ Nómina» y adjunta el PDF o una captura. La app lee los importes, los repasas y quedan guardados por persona y fecha.</p></section>`}
+    ${l.length ? `<section><h2>Accesos</h2><div class="menu"><button data-ir="irpf">Borrador de la renta de ${y}</button><button data-ir="calcula">Calculadora de IRPF</button></div></section>` : ''}
     ${avisos.length ? `<section><h2>Pendiente</h2><div class="menu">${avisos.map(([v, t]) => `<button data-ir="${v}">${esc(t)}</button>`).join('')}</div></section>` : ''}`;
   },
   nominas() {
@@ -280,7 +295,7 @@ const V = {
     const y = S.y, h = hogar(y), op = { hijos: h.hijos || 0, menores3: h.menores3 || 0 }, P = { a: persona('a', y), b: persona('b', y) };
     const R = { a: Calc.irpf(y, [P.a], op), b: Calc.irpf(y, [P.b], op) }, J = Calc.irpf(y, [P.a, P.b], { ...op, conjunta: true });
     const sep = Calc.r2(R.a.resultado + R.b.resultado), hay = P.a.bruto && P.b.bruto, r = R[S.p], t = totalDe(S.p, y), f = fiscal(S.p, y), pf = perfil(S.p);
-    const dice = v => v > 0 ? 'a pagar' : v < 0 ? 'a devolver' : 'sin diferencia', tipo = Calc.tipoRetencion(y, { ...P[S.p], ...op }), real = t.bruto ? Calc.r2(t.retenido / t.bruto * 100) : 0;
+    const dice = v => v > 0 ? 'a pagar' : v < 0 ? 'a devolver' : 'sin diferencia', tipo = Calc.tipoRetencion(y, { ...P[S.p], ...op, temporal: pf.contrato === 'temporal' }), real = t.bruto ? Calc.r2(t.retenido / t.bruto * 100) : 0;
     const fila = (a, b, c = '') => `<tr class="${c}"><td>${a}</td><td>${b}</td></tr>`;
     const pg = otrosPag(S.p, y), ob = Calc.obligado([t.bruto, ...pg.map(x => x.bruto)], { plan: f.plan || 0 }), fd = pf.contrato === 'discontinuo';
     const linea = (t1, t2, t3, at) => `<button ${at}><strong>${t1}</strong><strong class="num">${t2}</strong><span class="mut">${t3}</span></button>`;
@@ -289,13 +304,13 @@ const V = {
     <section class="caja"><h3>${ob.si ? 'Tiene que presentarla' : 'No tiene obligación de presentarla'}</h3><p>${ob.porPlan ? 'Aplicar aportaciones a planes de pensiones obliga a declarar.' : `Suma ${eur(ob.total)} de ${ob.pagadores} ${ob.pagadores === 1 ? 'pagador' : 'pagadores'} y su límite es de ${eur(ob.limite)}${ob.resto > 1500 ? `, porque del segundo y siguientes cobra ${eur(ob.resto)}, más de 1.500 €` : ''}.`}${!ob.si && r.resultado < 0 ? ' Aun así le conviene, porque le sale a devolver.' : !ob.si && r.resultado > 0 ? ' Como le sale a pagar, no le conviene presentarla.' : ''}</p><p class="mut">Cuenta solo con las rentas del trabajo que hay en la app.</p></section>` : ''}
     <section><h2>Quién le paga</h2><div class="lista">${linea('Menzies', eur(t.bruto), `${t.cert ? 'Según el certificado' : t.proyectado ? `${t.meses} ${t.meses === 1 ? 'mes guardado' : 'meses guardados'} y el resto estimado` : 'Según las nóminas guardadas'} · Retenido ${eur(t.retenido)}`, 'data-ir="nominas"')}
       ${pg.map((x, k) => linea(esc(x.nombre || PAGA[x.tipo]), eur(x.bruto), `${x.nombre ? PAGA[x.tipo] + ' · ' : ''}Retenido ${eur(x.ret || 0)}`, `data-pag="${k}"`)).join('')}</div>
-      <button data-pag="nuevo">Añadir otro pagador</button>
+      <button data-pag="nuevo">Añadir otro pagador</button><button data-ir="calcula">Calcular qué IRPF le corresponde</button>
       ${fd && !pg.some(x => x.tipo === 'paro') ? '<p class="mut">Si ha cobrado el paro en los meses sin llamamiento, añade al SEPE con los importes de su certificado.</p>' : ''}</section>
     ${fd && !f.cert && !f.mesesFd ? '<p class="mut">Al ser fijo discontinuo, solo se cuentan los meses guardados. Para estimar el resto, indica abajo cuántos meses trabajará.</p>' : `<label class="chk"><input type="checkbox" id="c-proy" ${S.proy ? 'checked' : ''}>${fd ? 'Completar los meses de trabajo previstos' : 'Completar el año con una estimación'}</label>`}
-    ${y >= 2027 ? '<p class="mal">2027 es provisional: usa la deducción ya aprobada para 2027 y la escala vigente en 2026.</p>' : y < 2025 ? '<p class="mal">Los parámetros de la app son de 2025 en adelante. Este año es solo orientativo.</p>' : ''}
+    ${y >= 2027 ? '<p class="mal">2027 es provisional: usa la deducción y las retenciones ya aprobadas para 2027, con las escalas de la renta vigentes en 2026.</p>' : y < 2025 ? '<p class="mal">Los parámetros de la app son de 2025 en adelante. Este año es solo orientativo.</p>' : ''}
     <div class="dos" style="display:grid;gap:24px"><section><h2>Cómo sale la cuenta</h2><p class="mut">${t.cert ? 'Con el certificado de retenciones.' : t.proyectado ? `Con ${t.meses} ${t.meses === 1 ? 'mes guardado' : 'meses guardados'} y el resto estimado.` : 'Con las nóminas guardadas.'}</p>
     <table>${fila('Bruto anual', eur(r.bruto))}${fila('Seguridad Social', eur(-r.ss))}${r.sindicato ? fila('Cuota sindical', eur(-r.sindicato)) : ''}${fila('Gastos deducibles', eur(-r.gastos))}${r.reduccion ? fila('Reducción por trabajo', eur(-r.reduccion)) : ''}${r.plan ? fila('Plan de pensiones', eur(-r.plan)) : ''}${fila('Base liquidable', eur(r.base))}${fila('Cuota estatal', eur(r.cuotaE))}${fila('Cuota de Andalucía', eur(r.cuotaA))}${r.otrasDed ? fila('Otras deducciones', eur(-r.otrasDed)) : ''}${r.ded ? fila('Deducción por rentas bajas', eur(-r.ded)) : ''}${fila('IRPF del año', eur(r.cuota))}${fila('Ya retenido', eur(-r.retenido))}${fila(r.resultado >= 0 ? 'A pagar' : 'A devolver', eur(Math.abs(r.resultado)), 'tot')}</table>
-    ${r.bruto && !pg.length ? `<p>Se le retiene un ${txt(real)} % de media. El algoritmo general daría en torno a un ${txt(tipo)} % con estos datos.</p>` : ''}<p class="mut">Mínimos aplicados: ${eur(r.minE)} estatal y ${eur(r.minA)} andaluz. Es una estimación: el borrador de Hacienda es el que vale.</p></section>
+    ${r.bruto && !pg.length ? `<p>Se le retiene un ${txt(real)} % de media. El algoritmo oficial da un ${txt(tipo)} % con estos datos.</p>` : ''}<p class="mut">Mínimos aplicados: ${eur(r.minE)} estatal y ${eur(r.minA)} andaluz. Es una estimación: el borrador de Hacienda es el que vale.</p></section>
     <section><details id="d-datos" ${S.datos ? 'open' : ''}><summary><b>Ajustar con hijos, deducciones o certificado</b></summary><form id="f-fiscal" class="campos">
       <label>Hijos a cargo<input id="i-hijos" inputmode="numeric" value="${txt(h.hijos)}"></label><label>De ellos, menores de 3<input id="i-men3" inputmode="numeric" value="${txt(h.menores3)}"></label>
       ${fd ? `<label>Meses de trabajo previstos en ${y}<input id="i-fd" inputmode="numeric" value="${txt(f.mesesFd)}"></label>` : ''}<label>Cuota sindical al año<input id="i-sind" inputmode="decimal" value="${txt(f.sindicato)}"></label><label>Aportación a pensiones<input id="i-plan" inputmode="decimal" value="${txt(f.plan)}"></label><label>Deducciones de Andalucía, en euros<input id="i-otrasd" inputmode="decimal" value="${txt(f.otrasDed)}"></label>
@@ -319,6 +334,46 @@ const V = {
       <section><details><summary><b>Precios de los variables en ${T.year}</b></summary><table><tbody>${Object.entries(T.unidad).map(([k, v]) => `<tr><td>${Calc.CLAVES[k]}</td><td>${eur(v)}</td></tr>`).join('')}</tbody></table></details></section>`}
     <section class="caja"><h3>De dónde salen las tablas</h3><p>Las de 2025 son las del <a href="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2023-25956" target="_blank" rel="noopener">convenio de Menzies</a>, tal como están en el BOE. El mínimo del sector es el <a href="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-7015" target="_blank" rel="noopener">publicado para 2025 y 2026</a>.</p>
       ${y >= 2026 ? `<p><b>Las de Menzies de 2026 están calculadas</b>: a las de 2025 se les suma el 1 % y luego el 3,8 % de IPC, según la cláusula de actualización del convenio. No hemos encontrado una tabla de Menzies de 2026 publicada.</p>` : ''}${y > 2026 ? `<p>Para ${y} se usan las de 2026 hasta que se publiquen otras.</p>` : ''}</section>`;
+  },
+  mas() {
+    return `<h2>Más</h2><div class="menu grande">${Object.entries(MASV).map(([k, [t, d]]) => `<button data-ir="${k}">${icono(d)}<span>${t}</span></button>`).join('')}</div>`;
+  },
+  calcula() {
+    const p = S.p, y = S.y, t = totalDe(p, y), pf = perfil(p), h = hogar(y), o = otrosPag(p, y), f = fiscal(p, y), c = S.calc[p + y] || { bruto: t.bruto || null, ss: t.ss || null, situacion: f.situacion || 3 };
+    const r = Calc.retencion(y, { bruto: c.bruto || 0, ss: c.ss ?? 0, situacion: c.situacion, hijos: h.hijos || 0, menores3: h.menores3 || 0, edad: y - (pf.nac || y), disc: pf.disc, temporal: pf.contrato === 'temporal' });
+    const ult = suyas(p, y).find(n => n.irpfPct != null && n.tipo === 'mensual'), dif = ult ? Calc.r2(ult.irpfPct - r.tipo) : null, pagas = pf.pagas === 12 ? 12 : 14;
+    const R = Calc.irpf(y, [persona(p, y)], { hijos: h.hijos || 0, menores3: h.menores3 || 0 }), otroRet = o.reduce((a, x) => a + (x.ret || 0), 0), cero = t.bruto ? Math.max(0, (R.cuota - otroRet) / t.bruto * 100) : 0;
+    const fila = (a, b, k = '') => `<tr class="${k}"><td>${a}</td><td>${b}</td></tr>`;
+    return `<div class="uno ${p}"><span>IRPF que le corresponde a ${esc(nombre(p))} en ${y}</span><b>${c.bruto ? txt(r.tipo) + ' %' : '—'}</b><span>${c.bruto ? `${eur(r.anual)} al año` : 'Pon el sueldo bruto anual'}</span></div>
+    ${dif != null && c.bruto ? `<section class="caja"><h3>${Math.abs(dif) < .5 ? 'La nómina retiene lo que toca' : dif < 0 ? 'Le están reteniendo de menos' : 'Le están reteniendo de más'}</h3><p>En ${MES[ult.m - 1].toLowerCase()} le retuvieron un ${txt(ult.irpfPct)} %${Math.abs(dif) < .5 ? '.' : ` y el cálculo oficial da un ${txt(r.tipo)} %.`}</p></section>` : ''}
+    <section><h2>Datos del cálculo</h2><form id="f-calc" class="campos"><label>Bruto anual<input id="ca-bruto" inputmode="decimal" value="${txt(c.bruto)}"></label><label>Seguridad Social al año<input id="ca-ss" inputmode="decimal" value="${txt(c.ss)}"></label>
+      <label style="grid-column:1/-1">Situación familiar<select id="ca-sit">${opt({ 3: 'Pareja con ingresos, o sin hijos', 2: 'Matrimonio, y su pareja gana menos de 1.500 € al año', 1: 'Sin pareja y con hijos a cargo' }, c.situacion)}</select></label>
+      <label>Hijos a cargo<input id="ca-hijos" inputmode="numeric" value="${txt(h.hijos)}"></label><label>De ellos, menores de 3<input id="ca-men3" inputmode="numeric" value="${txt(h.menores3)}"></label><button class="pri" style="grid-column:1/-1">Calcular</button></form>
+      <p class="mut">${t.bruto ? `El bruto y la Seguridad Social salen de ${t.cert ? 'su certificado' : t.proyectado ? 'sus nóminas, con el resto del año estimado' : 'sus nóminas guardadas'}. Puedes cambiarlos.` : 'Con nóminas guardadas, estos datos se rellenan solos.'} La edad, la discapacidad y el contrato salen de los ajustes.</p></section>
+    ${c.bruto ? `<section><h2>Cómo sale</h2><table>${fila('Bruto anual', eur(c.bruto))}${fila('Seguridad Social', eur(-(c.ss || 0)))}${fila('Gastos deducibles', eur(-r.gastos))}${r.red ? fila('Reducción por trabajo', eur(-r.red)) : ''}${fila('Base', eur(r.base))}${fila('Mínimo personal y familiar', eur(r.min))}${r.ded ? fila('Deducción por rentas bajas', eur(-r.ded)) : ''}${fila('Tipo de retención', txt(r.tipo) + ' %', 'tot')}${fila('En cada paga, con ' + pagas, eur(r.anual / pagas))}</table>
+      ${r.exento ? `<p>Hasta ${eur(r.umbral)} de bruto anual no se retiene IRPF en su situación.</p>` : ''}${r.minimo2 ? '<p>Los contratos de menos de un año tienen un mínimo del 2 %.</p>' : ''}</section>` : ''}
+    ${t.bruto ? `<section class="caja"><h3>Para que la renta salga a cero</h3><p>El IRPF de todo el año será de unos ${eur(R.cuota)}. Menzies tendría que retenerle un ${txt(Calc.r2(cero))} % de media${o.length ? ', porque cada pagador retiene sin contar con el otro' : ''}. Puede pedir a la empresa que le suba la retención, pero no que se la baje.</p></section>` : ''}
+    <p class="mut">Sigue el algoritmo de retenciones que publica la Agencia Tributaria para ${y >= 2027 ? 2027 : 2026}. No contempla casos como hijos con discapacidad, ascendientes a cargo o pensiones por alimentos. Para comprobarlo, usa <a href="https://sede.agenciatributaria.gob.es/Sede/ayuda/consultas-informaticas/presentacion-declaraciones-ayuda-tecnica/modelo-111/servicio-calculo-retenciones.html" target="_blank" rel="noopener">su calculadora oficial</a>.</p>`;
+  },
+  vida() {
+    const p = S.p, v = vida(p), l = [...v.tramos].sort((a, b) => b.alta.localeCompare(a.alta)), d = Fechas.alta(l, HOY()), edad = v.emitido ? Fechas.dias(v.emitido, HOY()) - 1 : null, T = { trabajo: 'Trabajo', paro: 'Paro', vacaciones: 'Vacaciones no disfrutadas' };
+    return `${l.length ? `<div class="uno ${p}"><span>Tiempo cotizado de ${esc(nombre(p))}</span><b class="medio">${Fechas.tiempo(d)}</b><span>${d.toLocaleString('es-ES')} días de alta hasta hoy</span></div>` : '<h2>Vida laboral</h2>'}
+    ${edad > 180 ? `<section class="caja"><h3>Conviene actualizar el informe</h3><p>El que hay guardado es del ${dmy(v.emitido)}.</p></section>` : ''}
+    <section><button class="pri" data-vida="informe">${l.length ? 'Actualizar con un informe nuevo' : 'Añadir el informe de vida laboral'}</button><p class="mut">Descárgalo en PDF desde <a href="https://portal.seg-social.gob.es/wps/portal/importass/importass/Categorias/Vida%20laboral%20e%20informes/Informes%20sobre%20tu%20situacion%20laboral/Informe%20de%20tu%20vida%20laboral" target="_blank" rel="noopener">la web de la Seguridad Social</a>. Los contratos en vigor siguen sumando días solos.</p></section>
+    ${l.length ? `<section><h2>Periodos</h2><div class="lista linea-t">${l.map(x => `<button data-vida="${v.tramos.indexOf(x)}"><strong>${esc(x.emp)}</strong><span>${Fechas.dias(x.alta, x.baja && x.baja < HOY() ? x.baja : HOY()).toLocaleString('es-ES')} días</span><span class="mut">${dmy(x.alta)} – ${x.baja ? dmy(x.baja) : 'hoy'}${x.tipo !== 'trabajo' ? ' · ' + T[x.tipo] : ''}${x.ctp ? ` · Jornada del ${txt(x.ctp)} %` : ''}</span></button>`).join('')}</div></section>` : ''}
+    <section><button data-vida="nuevo">Añadir un periodo a mano</button>${l.length ? `<p class="mut">Los periodos que se pisan se cuentan una sola vez.${v.total ? ` El informe${v.emitido ? ' del ' + dmy(v.emitido) : ''} decía ${v.total.toLocaleString('es-ES')} días.` : ''} El dato que vale es el del informe oficial.</p>` : ''}</section>`;
+  },
+  vacaciones() {
+    const p = S.p, y = S.y, o = p === 'a' ? 'b' : 'a', l = vacs(p, y), otras = vacs(o, y), vac = l.filter(x => x.tipo === 'vac'), usados = vac.reduce((a, x) => a + (x.lab || 0), 0), fd = perfil(p).contrato === 'discontinuo';
+    const marca = { a: { vac: new Set(), cese: new Set() }, b: { vac: new Set(), cese: new Set() } }; for (const q of ['a', 'b']) for (const t of ['vac', 'cese']) marca[q][t] = Fechas.conjunto(vacs(q, y).filter(x => x.tipo === t));
+    const hoyK = Fechas.n(HOY()), item = (x, q) => { const m = x.tipo === 'vac' && noCuadra(x, q); return `<strong>${x.tipo === 'cese' ? 'Cese' : 'Vacaciones'}</strong><span>${Fechas.dias(x.de, x.a)} días</span><span class="mut">${corta(x.de)} – ${corta(x.a)}${x.tipo === 'vac' ? ` · ${x.lab ?? 0} laborables` : ''}</span>${m ? `<span class="mal">${m.dias ? `Coinciden ${m.dias} de ${m.total} días` : 'No coinciden'} con las de ${esc(nombre(q === 'a' ? 'b' : 'a'))}</span>` : ''}`; };
+    return `<div class="uno ${p}"><span>Vacaciones de ${esc(nombre(p))} en ${y}</span><b class="medio">${usados} de 24 días</b><span>${usados > 24 ? 'Se pasa de los días laborables del convenio' : `Le quedan ${24 - usados} días laborables`}${fd ? ', si trabaja el año completo' : ''}</span></div>
+    <section><h2>Sus fechas</h2>${l.length ? `<div class="lista">${l.map(x => `<button data-vac="${x.id}">${item(x, p)}</button>`).join('')}</div>` : '<p>Todavía no hay ninguna. Pulsa «+ Vacaciones» o un día del calendario.</p>'}</section>
+    ${otras.length ? `<section><h2>Las de ${esc(nombre(o))}</h2><div class="lista">${otras.map(x => `<div class="it">${item(x, o)}</div>`).join('')}</div></section>` : ''}
+    <section><h2>Calendario</h2><p class="leyenda"><span><i class="a"></i>${esc(nombre('a'))}</span><span><i class="b"></i>${esc(nombre('b'))}</span><span><i class="ab"></i>Los dos</span>${marca.a.cese.size || marca.b.cese.size ? '<span><i class="ce"></i>Cese</span>' : ''}</p>
+      <div class="meses">${MES.map((m, i) => { const uno = Fechas.n(`${y}-${String(i + 1).padStart(2, '0')}-01`), num = new Date(y, i + 1, 0).getDate(), hueco = (new Date(y, i, 1).getDay() + 6) % 7;
+        return `<div class="mes"><h3>${m}</h3><div class="dias" aria-hidden="true">${'LMXJVSD'.split('').map(d => `<i>${d}</i>`).join('')}</div><div class="dias">${Array.from({ length: num }, (_, d) => { const k = uno + d, A = marca.a.vac.has(k), B = marca.b.vac.has(k), C = marca.a.cese.has(k) || marca.b.cese.has(k), qe = [A && nombre('a'), B && nombre('b')].filter(Boolean).join(' y '); return `<button data-dia="${Fechas.f(k)}" class="${A && B ? 'ab' : A ? 'a' : B ? 'b' : ''} ${C ? 'ce ce-' + (marca.a.cese.has(k) ? 'a' : 'b') : ''} ${k === hoyK ? 'hoy' : ''}" ${d ? '' : `style="grid-column:${hueco + 1}"`} aria-label="${d + 1} de ${m.toLowerCase()}${qe ? ', vacaciones de ' + esc(qe) : ''}${C ? ', cese' : ''}">${d + 1}</button>`; }).join('')}</div></div>`; }).join('')}</div></section>
+    <p class="mut">El convenio da 24 días laborables al año, o la parte que toque según el tiempo trabajado. Uno de los periodos debe durar al menos 15 días naturales. Las fechas las confirma la empresa.</p>`;
   },
   documentos() {
     const l = S.documentos.filter(d => d.p === S.p).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
@@ -347,7 +402,7 @@ const V = {
 let H = null;
 const hoja = $('#hoja');
 hoja.addEventListener('cancel', e => { e.preventDefault(); cerrarHoja(); });
-function cerrarHoja(si) { if (hojaSucia && !si) { const c = $('#h-salir'); if (c) { c.hidden = false; c.scrollIntoView({ block: 'nearest' }); } return; } H?.pags?.forEach(x => x.nueva && URL.revokeObjectURL(x.url)); hojaSucia = false; H = null; hoja.close(); hoja.innerHTML = ''; }
+function cerrarHoja(si) { if (hojaSucia && !si) { const c = $('#h-salir'); if (c) { c.hidden = false; c.scrollIntoView({ block: 'nearest' }); return; } } H?.pags?.forEach(x => x.nueva && URL.revokeObjectURL(x.url)); hojaSucia = false; H = null; hoja.close(); setTimeout(() => { if (!hoja.open) hoja.innerHTML = ''; }, 300); }
 function abrirHoja(clase, d) { H = { clase, d: structuredClone(d), pags: (d.files || []).map(a => ({ a })), fuera: [] }; hojaSucia = false; pintarHoja(); if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0; }
 const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
 function pintarHoja() {
@@ -397,7 +452,7 @@ function usarLectura(h, r) {
 function pintarCon() { $('#h-con').innerHTML = (H.d.conceptos ||= []).map((c, i) => `<div class="con" data-i="${i}"><div class="campos"><label>Concepto<input id="hc-n${i}" data-c="n" value="${esc(c.n)}"></label><label>Qué es<select id="hc-k${i}" data-c="clave">${opt(Calc.CLAVES, c.clave)}</select></label><label>Unidades<input id="hc-u${i}" data-c="u" inputmode="decimal" value="${txt(c.u)}"></label><label>Importe<input id="hc-i${i}" data-c="imp" inputmode="decimal" value="${txt(c.imp)}"></label></div><button type="button" class="plano" data-qc="${i}" aria-label="Quitar concepto">✕</button></div>`).join('') || '<p class="mut">Ninguno todavía.</p>'; }
 async function pintarMinis() {
   const h = H, m = $('#h-minis'); if (!m) return;
-  m.innerHTML = h.pags.map((x, i) => `<figure><img alt="Página ${i + 1}" ${x.url ? `src="${x.url}"` : ''}><button type="button" data-ver="${i}">Ver</button>${x.nueva ? `<button type="button" data-tapar="${i}">Tapar</button>` : ''}<button type="button" data-qp="${i}">Quitar</button></figure>`).join('');
+  m.innerHTML = h.pags.map((x, i) => `<figure><button type="button" class="mini" data-ver="${i}" aria-label="Ver la página ${i + 1}"><img alt="" ${x.url ? `src="${x.url}"` : ''}><span>Ver</span></button>${x.nueva ? `<button type="button" data-tapar="${i}">Tapar</button>` : ''}<button type="button" data-qp="${i}">Quitar</button></figure>`).join('');
   for (const [i, x] of h.pags.entries()) if (!x.url) try { x.url = await foto(x.a); if (H === h) { const im = $$('#h-minis img')[i]; if (im) im.src = x.url; } } catch { if (H === h) $('#h-est').textContent = 'Alguna captura no se ha podido abrir.'; }
 }
 function recoger() {
@@ -435,7 +490,7 @@ function tapar(i) {
     $('#tp-ok').onclick = async () => { x.blob = await aJpeg(c, .85); URL.revokeObjectURL(x.url); x.url = URL.createObjectURL(x.blob); h.d = d; hojaSucia = true; pintarHoja(); };
   });
 }
-function ver(i) { const h = H, d = recoger(); if (!h.pags[i].url) return; hoja.innerHTML = `<div class="hoja"><div class="fila entre"><h2>Página ${i + 1}</h2><button id="v-no">Volver</button></div><div class="scroll"><img class="pag" alt="Página ${i + 1}" src="${h.pags[i].url}"></div></div>`; $('#v-no').onclick = () => { h.d = d; pintarHoja(); }; }
+function ver(i) { if (H.pags[i]?.url) abrirVisor(H.pags, i, $$('#h-minis img')[i]); }
 
 hoja.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'f-hoja') guardarHoja(); });
 hoja.addEventListener('input', e => { if (!H || !e.target.closest('#f-hoja') || e.target.id === 'h-file') return; hojaSucia = true; revisarHoja(); });
@@ -501,6 +556,102 @@ function hojaBorrador() {
   $('#bo-pdf').onclick = () => print(); if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0;
 }
 
+// ---------- Vacaciones y vida laboral ----------
+const marcoHoja = (id, p, t, cuerpo) => `<form class="hoja" id="${id}" novalidate><div class="barra ${p}"><h2>${t}</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div>${cuerpo}<div class="pie"><p id="h-err" class="mal" role="alert"></p><button class="pri" id="h-ok">Guardar</button></div></form>`;
+const abreHoja = () => { if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0; };
+async function guardaHoja(fn, dicho = 'Guardado') { const b = $('#h-ok'); if (b) b.disabled = true; try { await fn(); cerrarHoja(true); pintar(); avisar(dicho); } catch (e) { if (b) b.disabled = false; $('#h-err').textContent = fallo(e); } }
+function hojaVac(id, dia) {
+  const p = S.p, o = p === 'a' ? 'b' : 'a', x = todasVac(p).find(z => z.id === id) || todasVac(p).find(z => dia && z.de <= dia && z.a >= dia) || { tipo: 'vac', de: dia || '', a: dia || '' }, viejo = !!x.id, cese = perfil(p).contrato === 'discontinuo' || !perfil(p).contrato || x.tipo === 'cese';
+  H = { clase: 'vac', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = marcoHoja('f-vac', p, viejo ? 'Cambiar fechas' : 'Añadir fechas', `${cese ? `<label>Qué es<select id="va-tipo">${opt({ vac: 'Vacaciones', cese: 'Periodo de cese' }, x.tipo)}</select></label>` : ''}
+  <div class="campos"><label>Primer día<input id="va-de" type="date" value="${x.de}"></label><label>Último día<input id="va-a" type="date" value="${x.a}"></label></div>
+  <label id="va-ll">Días laborables que gasta<input id="va-lab" inputmode="numeric" value="${txt(x.lab)}"></label><p class="mut" id="va-nota">Se cuentan de lunes a viernes. Cámbialo si tu turno o un festivo hacen que sean otros.</p>
+  <div id="va-choque" class="caja" role="alert" hidden></div>${viejo ? '<button type="button" class="pel" id="va-borrar">Quitar estas fechas</button>' : ''}`);
+  let aMano = x.lab != null; const tipo = () => $('#va-tipo')?.value || 'vac', lee = () => ({ id: x.id || uid(), tipo: tipo(), de: $('#va-de').value, a: $('#va-a').value, lab: tipo() === 'vac' ? num($('#va-lab').value) ?? 0 : null });
+  const mira = e => {
+    if (e?.target.id === 'va-lab') aMano = true; else if (e && e.target.id !== 'va-tipo') aMano = false; if (e?.target.id === 'va-de' && $('#va-a').value < $('#va-de').value) $('#va-a').value = $('#va-de').value;
+    const n = lee(); $('#va-ll').hidden = $('#va-nota').hidden = n.tipo !== 'vac'; if (!aMano && Fechas.vale(n.de) && Fechas.vale(n.a) && n.a >= n.de) $('#va-lab').value = Fechas.laborables(n.de, n.a);
+    $('#va-choque').hidden = true; $('#h-ok').hidden = false; $('#h-err').textContent = ''; if (e) hojaSucia = true;
+  };
+  mira(); $('#f-vac').addEventListener('input', mira);
+  const pon = n => guardaHoja(() => ajuste('vac_' + p, { l: [...todasVac(p).filter(z => z.id !== n.id), n] }));
+  $('#f-vac').onsubmit = e => {
+    e.preventDefault(); const n = lee(), er = $('#h-err');
+    if (!Fechas.vale(n.de) || !Fechas.vale(n.a)) return er.textContent = 'Pon el primer y el último día.'; if (n.a < n.de) return er.textContent = 'El último día es anterior al primero.'; if (Fechas.dias(n.de, n.a) > 366) return er.textContent = 'Son más de un año. Revisa las fechas.';
+    if (Fechas.cruza(n, todasVac(p))) return er.textContent = 'Esas fechas se pisan con otras que ya has puesto.';
+    const c = n.tipo === 'vac' && noCuadra(n, p); if (!c) return pon(n);
+    // Pregunta antes de guardar unas vacaciones que no coinciden
+    const k = $('#va-choque'), suyas = vacs(o, +n.de.slice(0, 4)); k.innerHTML = `<h3>Estas vacaciones no coinciden con las de ${esc(nombre(o))}</h3><p>${c.dias ? `Solo coinciden ${c.dias} de ${c.total} días. ` : ''}${esc(nombre(o))} tiene ${suyas.map(z => `${z.tipo === 'cese' ? 'el cese' : 'vacaciones'} del ${corta(z.de)} al ${corta(z.a)}`).join(', ')}. ¿Quieres ponerlas en esas fechas de todos modos?</p><div class="fila"><button type="button" class="pri" id="va-si">Sí, ponerlas ahí</button><button type="button" id="va-no">Cambiar fechas</button></div>`;
+    k.hidden = false; $('#h-ok').hidden = true; k.scrollIntoView({ block: 'nearest', behavior: quieto.matches ? 'auto' : 'smooth' }); $('#va-si').onclick = () => pon(n); $('#va-no').onclick = () => { mira(); $('#va-de').focus(); };
+  };
+  if (viejo) $('#va-borrar').onclick = () => guardaHoja(() => ajuste('vac_' + p, { l: todasVac(p).filter(z => z.id !== x.id) }), 'Quitado');
+  abreHoja();
+}
+// Al entrar, avisa una vez de las vacaciones de la otra persona que no coinciden con las propias
+function avisarVac() {
+  const p = S.p, o = p === 'a' ? 'b' : 'a', vistos = S.ajustes['avisos_' + p]?.vistos || [], cl = x => `${x.id}:${x.de}:${x.a}`, l = todasVac(o).filter(x => x.tipo === 'vac' && x.a >= HOY() && !vistos.includes(cl(x)) && noCuadra(x, o));
+  if (!l.length || hoja.open || $('#app').hidden || !S.key) return;
+  H = { clase: 'aviso', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = `<div class="hoja"><div class="barra ${o}"><h2>Vacaciones de ${esc(nombre(o))}</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div><section class="caja"><h3>Estas vacaciones no coinciden con las de ${esc(nombre(p))}</h3>${l.map(x => { const c = noCuadra(x, o); return `<p>${esc(nombre(o))} ha puesto vacaciones del ${corta(x.de)} al ${corta(x.a)}. ${c.dias ? `Coinciden ${c.dias} de ${c.total} días.` : 'No coincide ningún día.'}</p>`; }).join('')}</section><div class="fila"><button class="pri" id="av-ver">Ver el calendario</button><button id="av-ok">Entendido</button></div></div>`;
+  const visto = () => ajuste('avisos_' + p, { vistos: [...vistos, ...l.map(cl)].slice(-60) }).catch(() => {});
+  $('#av-ok').onclick = () => { visto(); cerrarHoja(true); }; $('#av-ver').onclick = () => { visto(); cerrarHoja(true); S.y = +l[0].de.slice(0, 4); ir('vacaciones'); }; abreHoja();
+}
+function hojaVida(k) {
+  const p = S.p, v = vida(p), T = { trabajo: 'Trabajo', paro: 'Paro o subsidio', vacaciones: 'Vacaciones no disfrutadas' }; H = { clase: 'vida', d: { p }, pags: [] }; hojaSucia = false; const h = H;
+  if (k === 'informe') {
+    hoja.innerHTML = marcoHoja('f-vida', p, 'Informe de vida laboral', `<p>Elige el PDF de la Seguridad Social. Se lee en este dispositivo y solo se guardan los periodos, no el archivo.</p><input type="hidden" id="h-p" value="${p}"><label>Informe en PDF o en foto<input id="vi-file" type="file" accept="application/pdf,image/*"></label><div id="h-clave" class="caja" hidden></div><p id="h-est" role="status"></p><div id="vi-lista"></div>`);
+    let leido = null; $('#h-ok').disabled = true;
+    $('#vi-file').onchange = async e => {
+      const f = e.target.files[0], est = $('#h-est'); if (!f) return; est.textContent = 'Leyendo…'; $('#h-ok').disabled = true; $('#vi-lista').innerHTML = '';
+      try { const r = await aPaginas(f, h, t => { if (H === h) est.textContent = t; }); cerrarOcr(); if (H !== h) return; if (!r) return est.textContent = '';
+        leido = Fechas.vidaLaboral(r.lineas); if (!leido.tramos.length) { est.textContent = 'No se han encontrado periodos en ese archivo. Puedes añadirlos a mano.'; leido = null; return; }
+        hojaSucia = true; est.textContent = `${leido.tramos.length} periodos leídos. Compáralos con el informe antes de guardar.${v.tramos.length ? ' Sustituirán a los que hay ahora.' : ''}`; $('#h-ok').disabled = false;
+        const d = Fechas.alta(leido.tramos, leido.emitido || HOY()); if (leido.total && Math.abs(leido.total - d) > 3) est.textContent += ` El informe dice ${leido.total.toLocaleString('es-ES')} días y aquí salen ${d.toLocaleString('es-ES')}, así que puede faltar alguno.`;
+        $('#vi-lista').innerHTML = `<div class="lista">${leido.tramos.map(x => `<div class="it"><strong>${esc(x.emp)}</strong><span class="mut">${dmy(x.alta)} – ${x.baja ? dmy(x.baja) : 'en vigor'}</span></div>`).join('')}</div>`;
+      } catch (x) { cerrarOcr(); if (H === h) est.textContent = x?.propio || 'No se ha podido abrir ese archivo.'; }
+    };
+    $('#f-vida').onsubmit = e => { e.preventDefault(); if (leido) guardaHoja(() => ajuste('vida_' + p, { tramos: leido.tramos, emitido: leido.emitido || HOY(), total: leido.total })); };
+    return abreHoja();
+  }
+  const x = v.tramos[k] || { emp: '', tipo: 'trabajo', alta: '', baja: '' }, viejo = !!v.tramos[k];
+  hoja.innerHTML = marcoHoja('f-vida', p, viejo ? 'Periodo' : 'Añadir periodo', `<label>Empresa o situación<input id="vi-emp" maxlength="80" value="${esc(x.emp)}"></label><div class="campos"><label>Tipo<select id="vi-tipo">${opt(T, x.tipo)}</select></label><label>Jornada, en %<input id="vi-ctp" inputmode="decimal" value="${txt(x.ctp)}"></label><label>Fecha de alta<input id="vi-alta" type="date" value="${x.alta}"></label><label>Fecha de baja, si la hay<input id="vi-baja" type="date" value="${x.baja || ''}"></label></div>${viejo ? '<button type="button" class="pel" id="vi-borrar">Quitar periodo</button>' : ''}`);
+  $('#f-vida').oninput = () => hojaSucia = true;
+  $('#f-vida').onsubmit = e => { e.preventDefault(); const n = { ...x, emp: $('#vi-emp').value.trim(), tipo: $('#vi-tipo').value, ctp: num($('#vi-ctp').value), alta: $('#vi-alta').value, baja: $('#vi-baja').value || null }, er = $('#h-err');
+    if (!n.emp) return er.textContent = 'Pon la empresa o la situación.'; if (!Fechas.vale(n.alta) || n.alta > HOY()) return er.textContent = 'Revisa la fecha de alta.'; if (n.baja && n.baja < n.alta) return er.textContent = 'La baja es anterior al alta.';
+    const l = [...v.tramos]; viejo ? l[k] = n : l.push(n); guardaHoja(() => ajuste('vida_' + p, { ...v, tramos: l })); };
+  if (viejo) $('#vi-borrar').onclick = () => guardaHoja(() => ajuste('vida_' + p, { ...v, tramos: v.tramos.filter((_, i) => i !== +k) }), 'Quitado');
+  abreHoja();
+}
+
+// ---------- Visor de páginas a pantalla completa ----------
+const visor = $('#visor');
+function abrirVisor(pags, i, desde) {
+  let k = 1, x = 0, y = 0, ult = 0, p0 = null; const dedos = new Map(); visor.classList.toggle('uno-solo', pags.length < 2);
+  visor.innerHTML = `<div class="vm"><img alt="" draggable="false"></div><div class="vb"><span id="v-n" aria-live="polite"></span><button id="v-menos" aria-label="Reducir">−</button><button id="v-mas" aria-label="Ampliar">+</button><button id="v-no">Cerrar</button></div><button class="vf" id="v-ant" aria-label="Página anterior">${icono('M15 5l-7 7 7 7')}</button><button class="vf" id="v-sig" aria-label="Página siguiente">${icono('M9 5l7 7-7 7')}</button>`;
+  const m = $('.vm', visor), im = $('img', visor), pon = suave => {
+    const W = m.clientWidth, A = m.clientHeight, w = im.offsetWidth * k, a = im.offsetHeight * k, lx = Math.max(0, (w - W) / 2), ly = Math.max(0, (a - A) / 2); if (!dedos.size) { x = Math.max(-lx, Math.min(lx, x)); y = k > 1 ? Math.max(-ly, Math.min(ly, y)) : 0; }
+    im.style.transition = suave && !quieto.matches ? 'transform .28s cubic-bezier(.2,.8,.2,1),opacity .2s' : 'none'; im.style.transform = `translate(${x}px,${y}px) scale(${k})`; };
+  const amplia = (n, cx = 0, cy = 0, suave = true) => { n = Math.max(1, Math.min(6, n)); x = cx - (cx - x) * n / k; y = cy - (cy - y) * n / k; k = n; pon(suave); };
+  const pagina = (n, dir = 0) => { if (n < 0 || n >= pags.length) return pon(true); i = n; k = 1; x = y = 0; im.src = pags[i].url || ''; im.alt = `Página ${i + 1}`; $('#v-n').textContent = pags.length > 1 ? `${i + 1} de ${pags.length}` : ''; $('#v-ant').disabled = !i; $('#v-sig').disabled = i === pags.length - 1; pon(); if (dir && !quieto.matches) im.animate([{ opacity: 0, transform: `translateX(${dir * 60}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); };
+  const cierra = () => { visor.close(); visor.innerHTML = ''; }; visor.oncancel = e => { e.preventDefault(); cierra(); };
+  $('#v-no').onclick = cierra; $('#v-mas').onclick = () => amplia(k * 1.6); $('#v-menos').onclick = () => amplia(k / 1.6); $('#v-ant').onclick = () => pagina(i - 1, -1); $('#v-sig').onclick = () => pagina(i + 1, 1);
+  visor.onkeydown = e => { if (e.key === 'ArrowLeft') pagina(i - 1, -1); if (e.key === 'ArrowRight') pagina(i + 1, 1); };
+  const centro = e => { const r = m.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+  const gesto = () => { const v = [...dedos.values()]; return v.length > 1 ? { d: Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]) || 1, c: [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2] } : { d: 0, c: v[0] }; };
+  m.onpointerdown = e => { m.setPointerCapture(e.pointerId); dedos.set(e.pointerId, centro(e)); p0 = { ...gesto(), x, y, k, t: Date.now(), n: dedos.size, ini: p0?.n ? p0.ini : centro(e) }; if (dedos.size === 1) p0.ini = centro(e); };
+  m.onpointermove = e => { if (!dedos.has(e.pointerId) || !p0) return; dedos.set(e.pointerId, centro(e)); const g = gesto(); if (g.d && p0.d) { const n = Math.max(1, Math.min(6, p0.k * g.d / p0.d)); x = g.c[0] - (p0.c[0] - p0.x) * n / p0.k; y = g.c[1] - (p0.c[1] - p0.y) * n / p0.k; k = n; } else { x = p0.x + g.c[0] - p0.c[0]; y = p0.y + g.c[1] - p0.c[1]; } pon(); };
+  m.onpointerup = m.onpointercancel = e => {
+    if (!dedos.has(e.pointerId)) return; const fin = centro(e), uno = dedos.size === 1; dedos.delete(e.pointerId); if (dedos.size) { p0 = { ...gesto(), x, y, k, t: 0, n: 1, ini: null }; return; }
+    const ini = p0?.ini, t = p0?.t; p0 = null; if (!uno || !ini) return pon(true); const dx = fin[0] - ini[0], dy = fin[1] - ini[1];
+    if (Math.hypot(dx, dy) < 8 && Date.now() - t < 300) { if (Date.now() - ult < 320) { ult = 0; return k > 1.05 ? amplia(1) : amplia(2.6, fin[0], fin[1]); } ult = Date.now(); return pon(true); }
+    if (k <= 1.02 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && pags.length > 1) return pagina(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); if (k <= 1.02 && dy > 110) return cierra(); if (k <= 1.02) x = 0; pon(true);
+  };
+  m.onwheel = e => { e.preventDefault(); const [a, b] = centro(e); amplia(k * (e.deltaY < 0 ? 1.15 : 1 / 1.15), a, b, false); };
+  visor.showModal(); pagina(i);
+  // Crece desde la miniatura
+  const r = desde?.getBoundingClientRect(); if (r?.width && !quieto.matches) im.decode().then(() => { const f = im.getBoundingClientRect(), e = r.width / f.width; im.animate([{ transform: `translate(${r.left + r.width / 2 - f.left - f.width / 2}px,${r.top + r.height / 2 - f.top - f.height / 2}px) scale(${e})`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' }); }).catch(() => {});
+}
+
 // ---------- Movimiento ----------
 const quieto = matchMedia('(prefers-reduced-motion: reduce)');
 // Del nombre elegido a su cabecera y al revés: un panel de color liso tapa el cambio y el nombre viaja encima.
@@ -528,7 +679,7 @@ function animarVista(dir = 0) {
   const b = $('[data-cuenta]', v), fin = +b?.dataset.cuenta; if (!fin) return; const final = b.textContent, t0 = performance.now();
   b.setAttribute('aria-label', final); const paso = t => { if (!b.isConnected) return; const k = Math.min(1, (t - t0) / 700); b.textContent = k < 1 ? eur(fin * (1 - (1 - k) ** 4)) : final; if (k < 1) requestAnimationFrame(paso); }; requestAnimationFrame(paso);
 }
-function ir(v) { const o = Object.keys(SEC), a = o.indexOf(S.vista), b = o.indexOf(v); S.vista = v; pintar(); scrollTo(0, 0); animarVista(a < 0 || b < 0 || a === b ? 0 : Math.sign(b - a)); }
+function ir(v) { const o = [...Object.keys(SEC), ...Object.keys(MASV)], a = o.indexOf(S.vista), b = o.indexOf(v); S.vista = v; pintar(); scrollTo(0, 0); animarVista(a < 0 || b < 0 || a === b ? 0 : Math.sign(b - a)); }
 
 // ---------- Acciones de la página ----------
 function csv() {
@@ -539,6 +690,7 @@ function csv() {
 $('#app').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
   if (D.ir) ir(D.ir); else if (D.pag) hojaPagador(D.pag); else if (b.id === 'b-borrador') hojaBorrador(); else if (b.id === 'b-quien') pasar(S.p, 'header', () => portada(S.p), `[data-entra=${S.p}]`); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
+  else if (b.id === 'b-mas' && S.vista === 'vacaciones') hojaVac(); else if (D.vac) hojaVac(D.vac); else if (D.dia) hojaVac(null, D.dia); else if (D.vida) hojaVida(D.vida);
   else if (b.id === 'b-mas' && S.vista === 'documentos') abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
   else if (b.id === 'b-mas') { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
   else if (D.nomina) abrirHoja('nomina', S.nominas.find(n => n.id === D.nomina)); else if (D.doc) abrirHoja('documento', S.documentos.find(n => n.id === D.doc));
@@ -551,9 +703,11 @@ $('#vista').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, v = id => num($('#' + id).value), b = $('.pri', f); b.disabled = true;
   try {
     if (f.id === 'f-fiscal') { const h = { hijos: v('i-hijos') || 0, menores3: v('i-men3') || 0 }, x = { ...fiscal(S.p, S.y), mesesFd: $('#i-fd') ? v('i-fd') : fiscal(S.p, S.y).mesesFd ?? null, sindicato: v('i-sind'), plan: v('i-plan'), otrasDed: v('i-otrasd'), otras6500: $('#i-6500').checked, cert: $('#i-cert').checked, bruto: v('i-cb'), ss: v('i-cs'), ret: v('i-cr') }; await ajuste('hogar_' + S.y, h); await ajuste('fiscal_' + S.p + '_' + S.y, x); }
+    else if (f.id === 'f-calc') { const y = S.y, h = { hijos: v('ca-hijos') || 0, menores3: Math.min(v('ca-men3') || 0, v('ca-hijos') || 0) }, sit = +$('#ca-sit').value; S.calc[S.p + y] = { bruto: v('ca-bruto'), ss: v('ca-ss'), situacion: sit }; await ajuste('hogar_' + y, { ...hogar(y), ...h }); await ajuste('fiscal_' + S.p + '_' + y, { ...fiscal(S.p, y), situacion: sit }); document.activeElement?.blur(); pintar(); animarVista(); return; }
     else { const p = f.dataset.quien, o = Object.fromEntries(new FormData(f)), dni = Leer.limpiaDni(o.dni); if (dni && !Leer.letraDni(dni)) throw { propio: 'Revisa el DNI: el número y la letra no coinciden.' }; await ajuste('perfil_' + p, { ...perfil(p), dni, nac: num(o.nac), cat: o.cat, nivel: +o.nivel || 1, jornada: num(o.jornada) || 100, pagas: +o.pagas, contrato: o.contrato, disc: +o.disc }); }
     document.activeElement?.blur(); avisar('Guardado'); pintar();
   } catch (x) { avisar(x?.propio || fallo(x)); b.disabled = false; }
 });
+addEventListener('scroll', () => $('header').classList.toggle('alto', scrollY > 6), { passive: true });
 arrancar();
 }

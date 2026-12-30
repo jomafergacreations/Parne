@@ -73,19 +73,19 @@
     return { total, resto, limite, pagadores: l.length, si: total > limite || plan > 0, porPlan: !(total > limite) && plan > 0 };
   }
 
-  // Tipo de retención orientativo (algoritmo general, situación 3: los dos trabajáis; hijos al 50 %)
-  function tipoRetencion(year, { bruto, ss, hijos = 0, menores3 = 0, edad = 0, disc = 0 }) {
-    if (!bruto) return 0;
-    const umbral = [15876, 16342, 16867][Math.min(hijos, 2)];
-    if (bruto <= umbral) return 0;
-    const previo = Math.max(0, bruto - ss);
-    const base = Math.max(0, previo - 2000 - (disc >= 65 ? 7750 : disc >= 33 ? 3500 : 0) - art20(previo) - (hijos > 2 ? 600 : 0));
-    const min = minimo(MIN_E, [{ edad, disc }], hijos, menores3, 0.5);
-    let c = Math.max(0, escala(base, RETENCION) - escala(Math.min(min, base), RETENCION));
-    if (bruto <= 35200) c = Math.min(c, 0.43 * (bruto - umbral));
-    if (year >= 2027) c = Math.max(0, c - deduccionTrabajo(year, bruto));
-    return r2(c / bruto * 100);
+  // Algoritmo oficial de retenciones de la Agencia Tributaria (documentos «Algoritmo 2026», versión de septiembre, y «Algoritmo 2027»)
+  // Situación 1: con hijos y sin pareja; 2: su pareja gana menos de 1.500 € al año; 3: cualquier otra
+  const EXENTO = { 1: [17644, 17644, 18694], 2: [17197, 18130, 19262], 3: [15876, 16342, 16867] };
+  function retencion(year, { bruto = 0, ss = 0, hijos = 0, menores3 = 0, edad = 0, disc = 0, situacion = 3, temporal = false }) {
+    const umbral = EXENTO[situacion][Math.min(hijos, 2)], exento = bruto <= umbral, previo = Math.max(0, bruto - ss);
+    const gastos = Math.min(previo, 2000 + (disc >= 65 ? 7750 : disc >= 33 ? 3500 : 0)), red = r2(art20(previo));
+    const base = r2(Math.max(0, previo - gastos - red - (hijos > 2 ? 600 : 0))), min = minimo(MIN_E, [{ edad, disc }], hijos, menores3, situacion === 1 ? 1 : 0.5);
+    const ded = year >= 2027 ? r2(deduccionTrabajo(year, bruto)) : 0; let cuota = exento ? 0 : Math.max(0, escala(base, RETENCION) - escala(min, RETENCION) - ded);
+    if (bruto <= 35200) cuota = Math.min(cuota, Math.max(0, 0.43 * (bruto - umbral)));
+    let tipo = bruto ? Math.floor(cuota / bruto * 10000 + 1e-7) / 100 : 0; const minimo2 = temporal && bruto > 0 && tipo < 2; if (minimo2) tipo = 2; // contratos de menos de un año
+    return { tipo, anual: r2(bruto * tipo / 100), exento, umbral, base, min, red, gastos, ded, minimo2 };
   }
+  const tipoRetencion = (year, x) => retencion(year, x).tipo;
 
   // ---------- Convenio ----------
   // Anexo I del convenio de Menzies (BOE-A-2023-25956), tablas de 2025: [grupo, nombre, salario base, plus de función, progresión]
@@ -166,5 +166,5 @@
     for (const x of ['bruto', 'ss', 'retenido', 'neto']) if (o[x] != null) o[x] = r2(o[x]);
     return o;
   }
-  root.Calc = { r2, escala, ESTATAL, ANDALUCIA, art20, deduccionTrabajo, irpf, obligado, tipoRetencion, CAT, CLAVES, maxNivel, tablaDe, convenio, revisar, resumen, MEI };
+  root.Calc = { r2, escala, ESTATAL, ANDALUCIA, art20, deduccionTrabajo, irpf, obligado, retencion, tipoRetencion, CAT, CLAVES, maxNivel, tablaDe, convenio, revisar, resumen, MEI };
 })(typeof window === 'undefined' ? globalThis : window);
