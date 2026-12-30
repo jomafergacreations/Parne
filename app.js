@@ -165,16 +165,64 @@ const aJpeg = (cv, q = .78) => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) 
 const lienzo = (w, h) => { const k = Math.min(1, 1900 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x, k]; };
 let pdfjs;
 const cargarPdf = () => pdfjs ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/pdf.min.js'; s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; ok(pdfjsLib); }; s.onerror = no; document.head.append(s); });
-async function aPaginas(file) {
+// Abre el PDF en el móvil. Si tiene contraseña, prueba con los DNI guardados y, si no valen, la pide
+async function abrirPdf(datos, h) {
+  const lib = await cargarPdf(), abre = c => lib.getDocument({ data: datos.slice(0), password: c, isEvalSupported: false }).promise;
+  const formas = v => { const d = Leer.limpiaDni(v), n = d.replace(/[A-Z]$/, ''); return [...new Set([v, d, d.toLowerCase(), n, n.replace(/^0+/, '')])].filter(Boolean); };
+  const clave = e => e?.name === 'PasswordException', prueba = async v => { for (const c of formas(v)) try { return await abre(c); } catch (e) { if (!clave(e)) throw e; } };
+  try { return { pdf: await abre() }; } catch (e) { if (!clave(e)) throw e; }
+  const p0 = h.d.p; for (const p of [p0, p0 === 'a' ? 'b' : 'a']) if (perfil(p).dni) { const pdf = await prueba(perfil(p).dni); if (pdf) return { pdf, de: p }; }
+  let mal = false;
+  for (;;) {
+    const x = await pedirClave(h, mal); if (!x) return null; const pdf = await prueba(x.v); if (!pdf) { mal = true; continue; }
+    if (x.guardar) await ajuste('perfil_' + x.p, { ...perfil(x.p), dni: Leer.limpiaDni(x.v) }).catch(() => {}); return { pdf, de: x.guardar ? x.p : undefined };
+  }
+}
+function pedirClave(h, mal) {
+  return new Promise(ok => {
+    const c = $('#h-clave'), p = $('#h-p').value; $('#h-est').textContent = '';
+    c.innerHTML = `<h3>Este PDF tiene contraseña</h3><label>DNI con letra, o la contraseña que tenga<input id="cl-v" type="password" autocomplete="off" autocapitalize="characters"></label><p class="mal" role="alert">${mal ? 'Con esa contraseña no se abre.' : ''}</p>
+      <label class="chk"><input type="checkbox" id="cl-g" checked>Recordar como DNI de ${esc(nombre(p))} para las próximas</label><div class="fila"><button type="button" class="pri" id="cl-ok">Abrir</button><button type="button" id="cl-no">Cancelar</button></div>`;
+    c.hidden = false; $('#cl-v').focus(); c.scrollIntoView({ block: 'nearest' });
+    const fin = x => { c.hidden = true; c.innerHTML = ''; ok(x); };
+    const si = () => { const v = $('#cl-v').value.trim(); if (!v) return; const d = Leer.letraDni(Leer.limpiaDni(v)); fin({ v, p, guardar: $('#cl-g').checked && d }); };
+    $('#cl-ok').onclick = si; $('#cl-no').onclick = () => fin(null); $('#cl-v').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); si(); } };
+  });
+}
+// Reconocimiento de texto en imágenes, también en el móvil. Solo se descarga cuando hace falta
+let ocr;
+const cargarOcr = () => ocr ||= (async () => {
+  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/ocr/tesseract.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  const b = new URL('vendor/ocr/', location.href.split('?')[0]).href;
+  return Tesseract.createWorker('spa', 1, { workerPath: b + 'worker.min.js', corePath: b, langPath: b, gzip: true, workerBlobURL: false, cacheMethod: 'none' });
+})().catch(e => { ocr = null; throw e; });
+async function leerImagen(img) {
+  const w = await cargarOcr(), { data } = await w.recognize(img, {}, { blocks: true });
+  return Leer.lineas((data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words.map(z => ({ t: z.text, x: z.bbox.x0, x2: z.bbox.x1, y: (l.bbox.y0 + l.bbox.y1) / 2, h: (l.bbox.y1 - l.bbox.y0) * .8, sep: true }))))));
+}
+const cerrarOcr = () => { ocr?.then(w => w.terminate()).catch(() => {}); ocr = null; };
+async function aPaginas(file, h, avisa = () => {}) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    const lib = await cargarPdf(), d = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise, l = [];
+    const x = await abrirPdf(await file.arrayBuffer(), h); if (!x) return null; const d = x.pdf, paginas = [], lineas = [], max = h.clase === 'nomina' ? 2 : 8;
     if (d.numPages > 30) throw { propio: 'Ese PDF tiene más de 30 páginas. Divide el documento o adjunta solo las que necesitas.' };
-    for (let i = 1; i <= d.numPages; i++) { const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1700 / Math.max(v0.width, v0.height) }), [c, x] = lienzo(v.width, v.height); await pg.render({ canvasContext: x, viewport: v }).promise; l.push(await aJpeg(c)); }
-    return l;
+    let sinTexto = 0;
+    for (let i = 1; i <= d.numPages; i++) {
+      avisa(`Preparando página ${i} de ${d.numPages}…`);
+      const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1700 / Math.max(v0.width, v0.height) }), [c, g] = lienzo(v.width, v.height); await pg.render({ canvasContext: g, viewport: v }).promise; paginas.push(await aJpeg(c));
+      const T = pg.getViewport({ scale: 1 }).transform, tz = (await pg.getTextContent()).items.filter(z => z.str?.trim()).map(z => { const m = pdfjsLib.Util.transform(T, z.transform); return { t: z.str, x: m[4], x2: m[4] + z.width, y: m[5], h: z.height || 8 }; });
+      if (tz.reduce((a, z) => a + z.t.length, 0) > 60) lineas.push(...Leer.lineas(tz)); else if (i <= max) { sinTexto++; }
+    }
+    if (!lineas.length && sinTexto) for (let i = 1; i <= Math.min(max, d.numPages); i++) {
+      avisa(`Leyendo página ${i} de ${Math.min(max, d.numPages)}. La primera vez tarda más…`); const pg = await d.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 2400 / Math.max(v0.width, v0.height) }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+      try { lineas.push(...await leerImagen(c)); } catch { break; }
+    }
+    return { paginas, lineas, de: x.de, foto: !!sinTexto };
   }
   const u = URL.createObjectURL(file), im = new Image();
   try { im.src = u; await im.decode(); } catch { throw { propio: `«${file.name}» no se puede abrir. Usa una captura en JPG o PNG, o un PDF.` }; } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
-  const [c, x] = lienzo(im.naturalWidth, im.naturalHeight); x.drawImage(im, 0, 0, c.width, c.height); return [await aJpeg(c)];
+  const [c, x] = lienzo(im.naturalWidth, im.naturalHeight); x.drawImage(im, 0, 0, c.width, c.height); const paginas = [await aJpeg(c)]; let lineas = [];
+  avisa('Leyendo la imagen. La primera vez tarda más…'); try { lineas = await leerImagen(c); } catch {}
+  return { paginas, lineas, foto: true };
 }
 
 // ---------- Vistas ----------
@@ -220,7 +268,7 @@ const V = {
     const max = Math.max(1, ...MES.map((_, i) => de(i + 1)));
     return `<div class="uno ${p}"><span>Neto cobrado en ${y}</span><b data-cuenta="${l.reduce((a, n) => a + (n.liq || 0), 0)}">${eur(l.reduce((a, n) => a + (n.liq || 0), 0))}</b></div>
     ${l.length ? `<section><h2>Neto de cada mes</h2><div class="barras">${MES.map((m, i) => de(i + 1) ? `<div><i>${m.slice(0, 3)}</i><div class="pis"><span class="${p} num" style="min-width:${Math.max(4, de(i + 1) / max * 100)}%">${eur(de(i + 1))}</span></div></div>` : '').join('')}</div></section>`
-    : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Pulsa «+ Nómina» y adjunta una captura o el PDF. Copias los importes, la app comprueba que cuadran y quedan guardados por persona y fecha.</p></section>`}
+    : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Pulsa «+ Nómina» y adjunta el PDF o una captura. La app lee los importes, los repasas y quedan guardados por persona y fecha.</p></section>`}
     ${avisos.length ? `<section><h2>Pendiente</h2><div class="menu">${avisos.map(([v, t]) => `<button data-ir="${v}">${esc(t)}</button>`).join('')}</div></section>` : ''}`;
   },
   nominas() {
@@ -281,6 +329,7 @@ const V = {
     const kb = [...S.nominas, ...S.documentos].flatMap(x => x.files || []).reduce((a, f) => a + (f.kb || 0), 0);
     return `<h2>Ajustes</h2><div>${[S.p].map(p => { const f = perfil(p); return `<form class="caja f-perfil" data-quien="${p}"><h3>Puesto y datos de ${esc(nombre(p))}</h3><div class="campos">
       <label>Año de nacimiento<input id="na-${p}" name="nac" inputmode="numeric" value="${txt(f.nac)}"></label>
+      <label>DNI, para abrir sus nóminas<input id="dn-${p}" name="dni" autocomplete="off" autocapitalize="characters" maxlength="12" value="${esc(f.dni)}"></label>
       <label style="grid-column:1/-1">Categoría<select id="g-${p}" name="cat"><option value="">Sin indicar</option>${opt(CATS, f.cat)}</select></label>
       <label>Nivel de progresión<select id="ni-${p}" name="nivel">${[1, 2, 3, 4, 5, 6, 7].map(i => `<option ${f.nivel === i ? 'selected' : ''}>${i}</option>`).join('')}</select></label>
       <label>Jornada, en %<input id="j-${p}" name="jornada" inputmode="decimal" value="${txt(f.jornada ?? 100)}"></label>
@@ -310,14 +359,40 @@ function pintarHoja() {
     : `<label>Tipo<select id="h-tipo">${opt(DOCT, d.tipo)}</select></label><label>Fecha<input id="h-fecha" type="date" value="${esc(d.fecha)}"></label><label>Título<input id="h-titulo" value="${esc(d.titulo)}"></label>`}</div>
   <section><label>Capturas, fotos o PDF<input id="h-file" type="file" accept="image/*,application/pdf" multiple></label><div class="minis" id="h-minis"></div>
   <p class="mut">Usa «Tapar» para cubrir el DNI, la cuenta bancaria o el número de la Seguridad Social antes de guardar.</p>
-  <p id="h-est" role="status"></p></section>
+  <div id="h-clave" class="caja" hidden></div><p id="h-est" role="status"></p><div id="h-leido"></div></section>
   ${nom ? `<section><h3>Conceptos cobrados</h3><div id="h-con"></div><button type="button" id="h-mas">Añadir concepto</button></section>
   <section><h3>Totales</h3><div class="campos">${[['dev', 'Total devengado'], ['ss', 'Seguridad Social del trabajador'], ['irpfPct', 'IRPF, en %'], ['irpf', 'IRPF, en euros'], ['ded', 'Total deducciones'], ['liq', 'Líquido a percibir'], ['baseIrpf', 'Base de IRPF'], ['baseCC', 'Base contingencias comunes'], ['baseCP', 'Base contingencias profesionales'], ['dias', 'Días del mes (30 si completo)']].map(([k, t]) => `<label>${t}<input id="h-${k}" data-n="${k}" inputmode="decimal" value="${txt(d[k])}"></label>`).join('')}</div><div id="h-rev" class="mal"></div></section>` : ''}
   <label>Notas<textarea id="h-nota" rows="${nom ? 2 : 5}">${esc(d.nota)}</textarea></label>
   ${viejo ? '<button type="button" class="pel" id="h-borrar">Borrar</button>' : ''}
   <div id="h-conf" class="caja" hidden><p>Se borran los datos y sus capturas. No se puede deshacer.</p><button type="button" class="pel" id="h-borrar2">Borrar para siempre</button></div>
   <div class="pie"><p id="h-err" class="mal" role="alert"></p><button class="pri" id="h-ok">Guardar</button></div></form>`;
-  pintarMinis(); if (nom) { pintarCon(); revisarHoja(); }
+  pintarMinis(); pintarLeido(); if (nom) { pintarCon(); revisarHoja(); }
+}
+// Lo que se ha leído del archivo: qué falta por poner y qué datos pueden pasar a los ajustes de la persona
+const CAMPO = { nac: 'Año de nacimiento', contrato: 'Contrato', jornada: 'Jornada', cat: 'Categoría', nivel: 'Nivel', pagas: 'Pagas', dni: 'DNI' }, CONT = { indefinido: 'Indefinido', discontinuo: 'Fijo discontinuo', temporal: 'Temporal' };
+const dicho = (k, v) => k === 'contrato' ? CONT[v] : k === 'cat' ? CATS[v] : k === 'jornada' ? txt(v) + ' %' : v;
+function pintarLeido() {
+  const L = H.leido, c = $('#h-leido'); if (!c) return; if (!L) { c.innerHTML = ''; return; }
+  c.innerHTML = `${L.aviso ? `<p>${esc(L.aviso)}</p>` : ''}${L.datos?.length ? `<div class="caja"><h3>Pasar a los datos de ${esc(nombre(H.d.p))}</h3>${L.datos.map((x, i) => `<label class="chk"><input type="checkbox" data-pasa="${i}" ${x.si ? 'checked' : ''}><span><b>${CAMPO[x.campo]}: ${esc(dicho(x.campo, x.valor))}</b>${x.de ? `<br><span class="mut">«…${esc(x.de.toLowerCase())}…»</span>` : ''}</span></label>`).join('')}<p class="mut">Se guardan al pulsar «Guardar». Desmarca lo que no sea correcto.</p></div>` : ''}${(L.notas || []).map(n => `<p class="mal">${esc(n)}</p>`).join('')}${L.mascara ? '<p class="mut">¿No ha leído bien este formato? Copia su plantilla y pégala en el chat con Claude. Lleva los números a cero y los nombres tapados.</p><button type="button" id="h-plantilla">Copiar plantilla sin datos</button>' : ''}`;
+}
+function usarLectura(h, r) {
+  if (!r.lineas.length) { h.leido = { aviso: 'No se ha podido leer el texto. Escribe los datos a mano.' }; return; }
+  const d = h.d, tx = Leer.texto(r.lineas), otro = d.p === 'a' ? 'b' : 'a', ids = Leer.dnis(tx); let cambio = '';
+  // Si el archivo es de la otra persona, se cambia solo
+  if (!d.id && !(perfil(d.p).dni && ids.includes(perfil(d.p).dni)) && (r.de === otro || (perfil(otro).dni && ids.includes(perfil(otro).dni)))) { d.p = otro; cambio = ` Es de ${nombre(otro)}, así que se guardará en su perfil.`; }
+  const pf = perfil(d.p), c = Leer.leerContrato(r.lineas), nuevos = l => l.filter(x => String(pf[x.campo] ?? '') !== String(x.valor)).map(x => ({ ...x, si: true }));
+  if (h.clase === 'nomina') {
+    const n = Leer.leerNomina(r.lineas), con = n.conceptos;
+    if (!n.es) { h.leido = { aviso: 'No parece una nómina, o su formato no se reconoce. Escribe los importes a mano.' + cambio, mascara: Leer.mascara(r.lineas) }; return; }
+    if (!d.id) { if (n.m) { d.m = n.m; d.y = n.y; } d.tipo = n.tipo; if (n.dias) d.dias = n.dias; }
+    for (const k of ['dev', 'ss', 'irpfPct', 'irpf', 'ded', 'liq', 'baseIrpf', 'baseCC', 'baseCP']) if (n[k] != null && d[k] == null) d[k] = n[k]; if (!d.conceptos?.length) d.conceptos = con;
+    h.leido = { aviso: (n.faltan.length ? `Leída en parte. Falta: ${n.faltan.join(', ')}.` : n.cuadra ? 'Nómina leída y las sumas cuadran. Repásala antes de guardar.' : 'Nómina leída, pero las sumas no cuadran. Revisa los importes.') + cambio, mascara: n.faltan.length || !n.cuadra ? Leer.mascara(r.lineas) : '',
+      datos: nuevos(c.datos.filter(x => (x.campo === 'cat' && !pf.cat) || (x.campo === 'nivel' && !pf.cat))) };
+  } else {
+    if (!d.fecha && c.fecha) d.fecha = c.fecha; const laboral = d.tipo === 'contrato' || d.tipo === 'anexo'; if (!laboral) { h.leido = { aviso: cambio.trim() }; return; }
+    if (!d.titulo && d.tipo === 'contrato') d.titulo = 'Contrato de trabajo'; const datos = nuevos(c.datos); if (!pf.dni && c.dnis.length === 1) datos.push({ campo: 'dni', valor: c.dnis[0], si: true });
+    h.leido = { aviso: (datos.length ? 'Contrato leído. Comprueba estos datos.' : c.datos.length ? 'Contrato leído. Coincide con los datos que ya tenías.' : 'No se han encontrado datos del puesto en este documento.') + cambio, datos, notas: c.notas, mascara: '' };
+  }
 }
 function pintarCon() { $('#h-con').innerHTML = (H.d.conceptos ||= []).map((c, i) => `<div class="con" data-i="${i}"><div class="campos"><label>Concepto<input id="hc-n${i}" data-c="n" value="${esc(c.n)}"></label><label>Qué es<select id="hc-k${i}" data-c="clave">${opt(Calc.CLAVES, c.clave)}</select></label><label>Unidades<input id="hc-u${i}" data-c="u" inputmode="decimal" value="${txt(c.u)}"></label><label>Importe<input id="hc-i${i}" data-c="imp" inputmode="decimal" value="${txt(c.imp)}"></label></div><button type="button" class="plano" data-qc="${i}" aria-label="Quitar concepto">✕</button></div>`).join('') || '<p class="mut">Ninguno todavía.</p>'; }
 async function pintarMinis() {
@@ -343,6 +418,7 @@ async function guardarHoja() {
     let i = 0; for (const x of h.pags) { i++; if (!x.a) { b.textContent = `Guardando página ${i} de ${h.pags.length}…`; x.a = await subir(x.blob); } }
     const { id = uid(), ...o } = d; o.files = h.pags.map(x => x.a); await guardar(nom ? 'nominas' : 'documentos', id, o);
     for (const a of h.fuera) await quitar(a);
+    const pasa = (h.leido?.datos || []).filter(x => x.si); if (pasa.length) await ajuste('perfil_' + d.p, { ...perfil(d.p), ...Object.fromEntries(pasa.map(x => [x.campo, x.valor])) });
     if (nom) { S.p = d.p; S.y = d.y; S.vista = 'nominas'; } else { S.p = d.p; S.vista = 'documentos'; }
     cerrarHoja(true); pintar(); avisar('Guardado');
   } catch (e) { $$('button,input,select,textarea', hoja).forEach(x => x.disabled = false); b.textContent = 'Guardar'; er.textContent = fallo(e); }
@@ -363,10 +439,16 @@ function ver(i) { const h = H, d = recoger(); if (!h.pags[i].url) return; hoja.i
 
 hoja.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'f-hoja') guardarHoja(); });
 hoja.addEventListener('input', e => { if (!H || !e.target.closest('#f-hoja') || e.target.id === 'h-file') return; hojaSucia = true; revisarHoja(); });
+hoja.addEventListener('change', e => { if (e.target.dataset.pasa) { H.leido.datos[e.target.dataset.pasa].si = e.target.checked; hojaSucia = true; } else if (e.target.id === 'h-p' && H.leido) { recoger(); pintarLeido(); } });
 hoja.addEventListener('change', async e => {
-  if (e.target.id !== 'h-file') return; const h = H, est = $('#h-est'), fs = [...e.target.files]; e.target.value = ''; est.textContent = 'Preparando…';
-  try { for (const f of fs) for (const blob of await aPaginas(f)) h.pags.push({ blob, nueva: true, url: URL.createObjectURL(blob) }); est.textContent = ''; } catch (x) { est.textContent = x?.propio || 'No se ha podido abrir ese archivo. Si tiene contraseña, quítasela antes.'; }
-  if (H === h) { hojaSucia = true; pintarMinis(); }
+  if (e.target.id !== 'h-file') return; const h = H, est = $('#h-est'), fs = [...e.target.files], guarda = $('#h-ok'); e.target.value = ''; est.textContent = 'Preparando…'; e.target.disabled = guarda.disabled = true;
+  const avisa = t => { if (H === h && est.isConnected) est.textContent = t; }, lineas = []; let de, foto, error = '';
+  recoger();
+  try { for (const f of fs) { const r = await aPaginas(f, h, avisa); if (H !== h) return cerrarOcr(); if (!r) continue; for (const blob of r.paginas) h.pags.push({ blob, nueva: true, url: URL.createObjectURL(blob) }); lineas.push(...r.lineas); de ??= r.de; foto ||= r.foto; } }
+  catch (x) { error = x?.propio || 'No se ha podido abrir ese archivo.'; }
+  cerrarOcr(); if (H !== h) return; hojaSucia = true;
+  if (h.pags.some(x => x.nueva) && !error) { recoger(); usarLectura(h, { lineas, de }); if (foto && lineas.length) h.leido.aviso += ' Se ha leído de una imagen, así que puede haber cifras confundidas.'; pintarHoja(); $('#h-leido').scrollIntoView({ block: 'nearest' }); }
+  else { est.textContent = error; e.target.disabled = guarda.disabled = false; pintarMinis(); }
 });
 hoja.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !H) return; const D = b.dataset;
@@ -374,6 +456,7 @@ hoja.addEventListener('click', async e => {
   else if (b.id === 'h-mas') { recoger(); H.d.conceptos.push({ n: '', clave: 'otro', u: null, imp: null }); hojaSucia = true; pintarCon(); $('#hc-n' + (H.d.conceptos.length - 1)).focus(); }
   else if (D.qc) { recoger(); H.d.conceptos.splice(D.qc, 1); hojaSucia = true; pintarCon(); revisarHoja(); }
   else if (D.qp) { const [x] = H.pags.splice(D.qp, 1); if (x.a) H.fuera.push(x.a); hojaSucia = true; pintarMinis(); }
+  else if (b.id === 'h-plantilla') navigator.clipboard.writeText(H.leido.mascara).then(() => b.textContent = 'Plantilla copiada', () => b.textContent = 'No se ha podido copiar');
   else if (D.ver) ver(+D.ver); else if (D.tapar) tapar(+D.tapar);
   else if (b.id === 'h-borrar') $('#h-conf').hidden = false;
   else if (b.id === 'h-borrar2') { b.disabled = true; const { d, clase } = H; try { await db.doc(`${clase === 'nomina' ? 'nominas' : 'documentos'}/${d.id}`).delete(); for (const a of d.files || []) await quitar(a); cerrarHoja(true); avisar('Borrado'); } catch (x) { $('#h-err').textContent = fallo(x); b.disabled = false; } }
@@ -468,9 +551,9 @@ $('#vista').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, v = id => num($('#' + id).value), b = $('.pri', f); b.disabled = true;
   try {
     if (f.id === 'f-fiscal') { const h = { hijos: v('i-hijos') || 0, menores3: v('i-men3') || 0 }, x = { ...fiscal(S.p, S.y), mesesFd: $('#i-fd') ? v('i-fd') : fiscal(S.p, S.y).mesesFd ?? null, sindicato: v('i-sind'), plan: v('i-plan'), otrasDed: v('i-otrasd'), otras6500: $('#i-6500').checked, cert: $('#i-cert').checked, bruto: v('i-cb'), ss: v('i-cs'), ret: v('i-cr') }; await ajuste('hogar_' + S.y, h); await ajuste('fiscal_' + S.p + '_' + S.y, x); }
-    else { const p = f.dataset.quien, o = Object.fromEntries(new FormData(f)); await ajuste('perfil_' + p, { nac: num(o.nac), cat: o.cat, nivel: +o.nivel || 1, jornada: num(o.jornada) || 100, pagas: +o.pagas, contrato: o.contrato, disc: +o.disc }); }
+    else { const p = f.dataset.quien, o = Object.fromEntries(new FormData(f)), dni = Leer.limpiaDni(o.dni); if (dni && !Leer.letraDni(dni)) throw { propio: 'Revisa el DNI: el número y la letra no coinciden.' }; await ajuste('perfil_' + p, { ...perfil(p), dni, nac: num(o.nac), cat: o.cat, nivel: +o.nivel || 1, jornada: num(o.jornada) || 100, pagas: +o.pagas, contrato: o.contrato, disc: +o.disc }); }
     document.activeElement?.blur(); avisar('Guardado'); pintar();
-  } catch (x) { avisar(fallo(x)); b.disabled = false; }
+  } catch (x) { avisar(x?.propio || fallo(x)); b.disabled = false; }
 });
 arrancar();
 }

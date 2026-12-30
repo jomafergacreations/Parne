@@ -12,3 +12,7 @@ El código de acceso y los datos no están en este repositorio. No borres `acces
 ## Publicar una versión
 
 Sube el número `?v=` de todos los archivos en `index.html` y añade la misma versión, con sus cambios, al principio de `version.json`.
+
+## Lectura de archivos
+
+`leer.js` interpreta nóminas y contratos en el propio dispositivo. Las fotos y los escaneados se leen con Tesseract (`vendor/ocr`, licencia Apache 2.0), que solo se descarga cuando hace falta. Ningún archivo se envía a otro servicio.
