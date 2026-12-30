@@ -27,14 +27,12 @@ const suyas = (p, y) => S.nominas.filter(n => n.p === p && n.y === y).sort((a, b
 const puerta = (titulo, cuerpo) => { $('#puerta').innerHTML = `<div class="campo"><img src="logo.svg" alt="" width="96" height="96"><h1>${titulo}</h1></div><div class="cuerpo">${cuerpo}</div>`; };
 function portada(de) {
   $('#app').hidden = true; scrollTo(0, 0);
-  $('#puerta').innerHTML = `<div class="quien">${['a', 'b'].map(p => `<button class="${p} ${de ? '' : 'llega'}" data-entra="${p}" ${de === p ? 'style="view-transition-name:persona"' : ''}>${esc(nombre(p))}</button>`).join('')}</div>`;
+  $('#puerta').innerHTML = `<div class="quien">${['a', 'b'].map(p => `<button class="${p} ${de ? '' : 'llega'}" data-entra="${p}">${esc(nombre(p))}</button>`).join('')}</div>`;
 }
 function entrarComo(p) {
   if (!S.key) return arrancar();
   S.p = p; S.vista = 'inicio';
-  const b = $(`[data-entra=${p}]`); $$('.quien button').forEach(x => x.style.viewTransitionName = ''); if (b) b.style.viewTransitionName = 'persona';
-  suave(() => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); });
-  setTimeout(contarNovedades, 700);
+  pasar(p, `[data-entra=${p}]`, () => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); }, 'header').then(contarNovedades);
 }
 // ---------- Versión y actualizaciones ----------
 // El número sale de index.html (app.js?v=N); la última publicada, de version.json, que se pide siempre sin caché
@@ -422,7 +420,25 @@ function hojaBorrador() {
 
 // ---------- Movimiento ----------
 const quieto = matchMedia('(prefers-reduced-motion: reduce)');
-const suave = fn => { if (quieto.matches || !document.startViewTransition || document.hidden) return fn(); document.startViewTransition(fn).finished.catch(() => {}); };
+// Del nombre elegido a su cabecera y al revés: un panel de color liso tapa el cambio y el nombre viaja encima.
+// Solo se mueven el color y el texto, nunca una captura de la pantalla, para que no queden restos ni imágenes estiradas.
+let pasando = false;
+async function pasar(p, desde, cambiar, hasta) {
+  if (pasando) return;
+  if (quieto.matches || document.hidden || !document.body.animate) return cambiar();
+  const mide = sel => { const e = $(sel), t = e.matches('header') ? $('#b-quien span') : e, g = document.createRange(); g.selectNodeContents(t); return { c: e.getBoundingClientRect(), t: g.getBoundingClientRect(), f: parseFloat(getComputedStyle(t).fontSize) }; };
+  const W = innerWidth, A = innerHeight, F = Math.min(140, Math.max(64, W * .2)), capa = document.createElement('div'); capa.className = 'paso paso-' + p; capa.setAttribute('aria-hidden', 'true');
+  capa.innerHTML = `<i></i><b style="font-size:${F}px">${esc(nombre(p))}</b>`; const [panel, texto] = capa.children;
+  const caja = c => `translate(${c.left}px,${c.top}px) scale(${c.width / W},${c.height / A})`, letra = m => `translate(${m.t.left}px,${m.t.top + m.t.height / 2}px) scale(${m.f / F}) translateY(-50%)`;
+  const todo = 'translate(0px,0px) scale(1,1)', mueve = (e, a, b, ms) => e.animate([{ transform: a }, { transform: b }], { duration: ms, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }).finished;
+  pasando = true;
+  try {
+    const m1 = mide(desde); panel.style.transform = caja(m1.c); texto.style.transform = letra(m1); document.body.append(capa);
+    await mueve(panel, caja(m1.c), todo, 200);
+    cambiar(); const m2 = mide(hasta);
+    await Promise.all([mueve(panel, todo, caja(m2.c), 380), mueve(texto, letra(m1), letra(m2), 380)]);
+  } finally { capa.remove(); pasando = false; }
+}
 function animarVista(dir = 0) {
   if (quieto.matches) return; const v = $('#vista'); v.style.setProperty('--dir', dir); v.classList.remove('entra'); void v.offsetWidth; v.classList.add('entra');
   clearTimeout(animarVista.t); animarVista.t = setTimeout(() => v.classList.remove('entra'), 1100);
@@ -439,7 +455,7 @@ function csv() {
 }
 $('#app').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
-  if (D.ir) ir(D.ir); else if (D.pag) hojaPagador(D.pag); else if (b.id === 'b-borrador') hojaBorrador(); else if (b.id === 'b-quien') suave(() => portada(S.p)); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
+  if (D.ir) ir(D.ir); else if (D.pag) hojaPagador(D.pag); else if (b.id === 'b-borrador') hojaBorrador(); else if (b.id === 'b-quien') pasar(S.p, 'header', () => portada(S.p), `[data-entra=${S.p}]`); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
   else if (b.id === 'b-mas' && S.vista === 'documentos') abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
   else if (b.id === 'b-mas') { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
   else if (D.nomina) abrirHoja('nomina', S.nominas.find(n => n.id === D.nomina)); else if (D.doc) abrirHoja('documento', S.documentos.find(n => n.id === D.doc));

@@ -1,4 +1,5 @@
 [
+  {"v": 6, "fecha": "30/12/2026", "cambios": ["Corregidos los restos de imagen que aparecían al elegir un nombre."]},
   {"v": 5, "fecha": "30/12/2026", "cambios": ["Botón para buscar actualizaciones y número de versión, en Ajustes y en la pantalla del código.", "Aviso cuando hay una versión nueva.", "Esta lista de novedades."]},
   {"v": 4, "fecha": "30/12/2026", "cambios": ["Borrador de la renta de cada persona, con sus casillas y en PDF.", "Varios pagadores, para quien cobra el paro además de la nómina.", "Contrato fijo discontinuo.", "Animaciones en toda la app."]},
   {"v": 3, "fecha": "30/12/2026", "cambios": ["Menú inferior y botón para añadir, pensados para el móvil.", "Logo de Parné."]}
