@@ -1,1 +1,10 @@
-# Parne
+# Parné
+
+Nóminas, contratos, IRPF y convenio para dos personas. Página estática con los datos cifrados en Firestore.
+
+- `config.js`: datos del proyecto de Firebase (no son secretos).
+- `firestore.rules`: reglas que hay que publicar en Firestore.
+- `fuente/nube.js`: acceso y datos; se empaqueta en `vendor/nube.js` con `esbuild fuente/nube.js --bundle --minify --format=iife --target=safari15 --outfile=vendor/nube.js` (necesita el paquete `firebase`).
+- `calc.js`: IRPF y convenio. `cripto.js`: cifrado. `app.js`: pantallas.
+
+El código de acceso y los datos no están en este repositorio. No borres `acceso/puerta` ni `seguridad/llave` en Firestore: sin ellos los datos no se pueden recuperar.

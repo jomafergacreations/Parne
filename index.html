@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Parné</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Parné">
+<meta name="theme-color" content="#00a86b">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="icon" href="icono.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div id="puerta"></div>
+<div id="app" hidden>
+  <header>
+    <h1></h1>
+    <button id="b-quien" class="plano">Cambiar</button>
+    <button id="b-ajustes" class="plano" data-ir="ajustes">Ajustes</button>
+    <button id="b-cerrar" class="plano">Bloquear</button>
+  </header>
+  <nav id="nav" aria-label="Secciones"></nav>
+  <p id="estado" role="status" hidden></p>
+  <main id="vista"></main>
+</div>
+<dialog id="hoja"></dialog>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="vendor/nube.js"></script>
+<script src="calc.js"></script>
+<script src="cripto.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

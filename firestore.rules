@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{base}/documents {
+    function puerta() { return /databases/$(base)/documents/acceso/puerta; }
+    function miembro() {
+      return request.auth != null && request.auth.uid in
+        [get(puerta()).data.uidCodigo, get(puerta()).data.uidLlave];
+    }
+    function conLlave() { return request.auth != null && request.auth.uid == get(puerta()).data.uidLlave; }
+    function bien(d) { return d.keys().hasOnly(['correoCodigo', 'uidCodigo', 'correoLlave', 'uidLlave']) && d.size() == 4; }
+
+    match /acceso/puerta {
+      allow get: if true;
+      allow create: if request.auth != null && bien(request.resource.data)
+        && request.resource.data.uidCodigo == request.auth.uid;
+      allow update: if conLlave() && bien(request.resource.data)
+        && request.resource.data.uidLlave == resource.data.uidLlave;
+    }
+    match /seguridad/llave {
+      allow get: if miembro();
+      allow create: if request.auth != null && getAfter(puerta()).data.uidCodigo == request.auth.uid;
+      allow update: if conLlave();
+    }
+    match /nominas/{id} { allow read, write: if miembro(); }
+    match /documentos/{id} { allow read, write: if miembro(); }
+    match /ajustes/{id} { allow read, write: if miembro(); }
+    match /adjuntos/{id} { allow read, write: if miembro(); }
+  }
+}
