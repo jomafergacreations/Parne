@@ -24,7 +24,7 @@ const hogar = y => S.ajustes['hogar_' + y] || {};
 const suyas = (p, y) => S.nominas.filter(n => n.p === p && n.y === y).sort((a, b) => b.m - a.m || a.tipo.localeCompare(b.tipo));
 
 // ---------- Puerta ----------
-const puerta = (titulo, cuerpo) => { $('#puerta').innerHTML = `<div class="campo"><h1>${titulo}</h1></div><div class="cuerpo">${cuerpo}</div>`; };
+const puerta = (titulo, cuerpo) => { $('#puerta').innerHTML = `<div class="campo"><img src="logo.svg" alt="" width="96" height="96"><h1>${titulo}</h1></div><div class="cuerpo">${cuerpo}</div>`; };
 function portada() {
   $('#app').hidden = true; scrollTo(0, 0);
   $('#puerta').innerHTML = `<div class="quien">${['a', 'b'].map(p => `<button class="${p}" data-entra="${p}">${esc(nombre(p))}</button>`).join('')}</div>`;
