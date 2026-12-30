@@ -40,12 +40,13 @@
     return t + Math.min(menores3, hijos) * M.h3 * factor;
   };
 
-  // personas: [{bruto, ss, retenido, sindicato, plan, otrasDed, edad, disc, otras6500}]
+  // laboral y ssLab: la parte que viene de trabajar; el paro y las prestaciones no dan derecho a la deducción de la DA 61ª
+  // personas: [{bruto, ss, laboral, ssLab, retenido, sindicato, plan, otrasDed, edad, disc, otras6500}]
   function irpf(year, personas, { hijos = 0, menores3 = 0, conjunta = false } = {}) {
     const s = k => personas.reduce((a, p) => a + (+p[k] || 0), 0);
     const bruto = s('bruto'), previo = Math.max(0, bruto - s('ss') - s('sindicato'));
     const disc = Math.max(0, ...personas.map(p => +p.disc || 0));
-    const gastos = Math.min(previo, 2000 + (disc >= 65 ? 7750 : disc >= 33 ? 3500 : 0));
+    const gastos = Math.min(previo, 2000 + (disc >= 65 ? 7750 : disc >= 33 ? 3500 : 0)), gastosBase = Math.min(previo, 2000);
     const otras = personas.some(p => p.otras6500);
     const reduccion = otras ? 0 : Math.min(previo - gastos, art20(previo));
     const neto = Math.max(0, previo - gastos - reduccion);
@@ -56,12 +57,20 @@
     const mE = minimo(MIN_E, personas, hijos, menores3, f), mA = minimo(MIN_A, personas, hijos, menores3, f);
     const cE = Math.max(0, escala(base, ESTATAL) - escala(Math.min(mE, base), ESTATAL));
     const cA = Math.max(0, escala(base, ANDALUCIA) - escala(Math.min(mA, base), ANDALUCIA));
-    const liquida = Math.max(0, cE + cA - s('otrasDed'));
-    const ded = otras ? 0 : Math.min(liquida, deduccionTrabajo(year, bruto));
+    const otrasDed = Math.min(cA, s('otrasDed')), liquida = cE + cA - otrasDed;
+    const laboral = personas.reduce((a, p) => a + (+(p.laboral ?? p.bruto) || 0), 0), ssLab = personas.reduce((a, p) => a + (+(p.ssLab ?? p.ss) || 0), 0);
+    const parte = bruto - s('ss') > 0 ? Math.min(1, Math.max(0, laboral - ssLab) / (bruto - s('ss'))) : 0;
+    const ded = otras || bruto - laboral > 6500 || !laboral ? 0 : Math.min(liquida, (cE + cA) * parte, deduccionTrabajo(year, laboral));
     const cuota = liquida - ded, retenido = s('retenido');
     return { bruto: r2(bruto), ss: r2(s('ss')), sindicato: r2(s('sindicato')), gastos: r2(gastos), reduccion: r2(reduccion), plan: r2(planOk), conjunta: conjunta ? 3400 : 0,
-      base: r2(base), minE: r2(mE), minA: r2(mA), cuotaE: r2(cE), cuotaA: r2(cA), otrasDed: r2(s('otrasDed')), ded: r2(ded),
+      base: r2(base), minE: r2(mE), minA: r2(mA), cuotaE: r2(cE), cuotaA: r2(cA), otrasDed: r2(otrasDed), previo: r2(previo), gastosBase: r2(gastosBase), neto: r2(previo - gastos), reducido: r2(neto), ded: r2(ded),
       cuota: r2(cuota), retenido: r2(retenido), resultado: r2(cuota - retenido), tipo: bruto ? r2(cuota / bruto * 100) : 0 };
+  }
+
+  // Artículo 96 LIRPF: los pagadores se ordenan por cuantía y cuentan todos menos el mayor
+  function obligado(brutos, { plan = 0 } = {}) {
+    const l = brutos.filter(x => x > 0).sort((a, b) => b - a), total = r2(l.reduce((a, x) => a + x, 0)), resto = r2(total - (l[0] || 0)), limite = resto > 1500 ? 15876 : 22000;
+    return { total, resto, limite, pagadores: l.length, si: total > limite || plan > 0, porPlan: !(total > limite) && plan > 0 };
   }
 
   // Tipo de retención orientativo (algoritmo general, situación 3: los dos trabajáis; hijos al 50 %)
@@ -136,13 +145,15 @@
   }
 
   // ---------- Año completo ----------
-  function resumen(nominas, perfil, proyectar) {
+  function resumen(nominas, perfil, proyectar, previstos) {
     const br = n => n.baseIrpf || n.dev || 0, tot = (l, f) => l.reduce((a, n) => a + (f(n) || 0), 0);
     const mens = nominas.filter(n => n.tipo === 'mensual'), extra = nominas.filter(n => n.tipo === 'extra');
     const o = { bruto: tot(nominas, br), ss: tot(nominas, n => n.ss), retenido: tot(nominas, n => n.irpf), neto: tot(nominas, n => n.liq), meses: new Set(mens.map(n => n.m)).size, proyectado: false };
-    if (proyectar && o.meses > 0) {
-      const f = 12 - o.meses, k = mens.length ? 1 / o.meses : 0;
-      const nx = String(perfil?.pagas || 14) === '14' ? Math.max(0, 2 - extra.length) : 0;
+    // Un fijo discontinuo solo se completa hasta los meses de trabajo que indique; sin ese dato no se estima nada
+    const fd = perfil?.contrato === 'discontinuo', anual = fd ? Math.min(12, +previstos || 0) : 12;
+    if (proyectar && o.meses > 0 && anual >= o.meses) {
+      const f = anual - o.meses, k = mens.length ? 1 / o.meses : 0;
+      const nx = String(perfil?.pagas || 14) === '14' ? Math.max(0, 2 * anual / 12 - extra.length) : 0;
       if (f || nx) {
         const ultima = [...mens].sort((a, b) => b.m - a.m)[0];
         const baseMes = tot([ultima], n => tot((n.conceptos || []).filter(c => c.clave === 'base'), c => +c.imp)) || tot(mens, br) * k;
@@ -155,5 +166,5 @@
     for (const x of ['bruto', 'ss', 'retenido', 'neto']) if (o[x] != null) o[x] = r2(o[x]);
     return o;
   }
-  root.Calc = { r2, escala, ESTATAL, ANDALUCIA, art20, deduccionTrabajo, irpf, tipoRetencion, CAT, CLAVES, maxNivel, tablaDe, convenio, revisar, resumen, MEI };
+  root.Calc = { r2, escala, ESTATAL, ANDALUCIA, art20, deduccionTrabajo, irpf, obligado, tipoRetencion, CAT, CLAVES, maxNivel, tablaDe, convenio, revisar, resumen, MEI };
 })(typeof window === 'undefined' ? globalThis : window);

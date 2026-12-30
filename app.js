@@ -25,14 +25,15 @@ const suyas = (p, y) => S.nominas.filter(n => n.p === p && n.y === y).sort((a, b
 
 // ---------- Puerta ----------
 const puerta = (titulo, cuerpo) => { $('#puerta').innerHTML = `<div class="campo"><img src="logo.svg" alt="" width="96" height="96"><h1>${titulo}</h1></div><div class="cuerpo">${cuerpo}</div>`; };
-function portada() {
+function portada(de) {
   $('#app').hidden = true; scrollTo(0, 0);
-  $('#puerta').innerHTML = `<div class="quien">${['a', 'b'].map(p => `<button class="${p}" data-entra="${p}">${esc(nombre(p))}</button>`).join('')}</div>`;
+  $('#puerta').innerHTML = `<div class="quien">${['a', 'b'].map(p => `<button class="${p} ${de ? '' : 'llega'}" data-entra="${p}" ${de === p ? 'style="view-transition-name:persona"' : ''}>${esc(nombre(p))}</button>`).join('')}</div>`;
 }
 function entrarComo(p) {
   if (!S.key) return arrancar();
   S.p = p; S.vista = 'inicio';
-  $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0);
+  const b = $(`[data-entra=${p}]`); $$('.quien button').forEach(x => x.style.viewTransitionName = ''); if (b) b.style.viewTransitionName = 'persona';
+  suave(() => { $('#puerta').innerHTML = ''; $('#app').hidden = false; pintar(); scrollTo(0, 0); animarVista(); });
 }
 async function arrancar() {
   puerta('Parné', '<p>Abriendo…</p>');
@@ -49,7 +50,7 @@ function pedirCodigo() {
   $('#f-entrar').onsubmit = async e => {
     e.preventDefault(); const b = $('#f-entrar .pri'), er = $('#e-puerta'); b.disabled = true; er.textContent = '';
     try { const c = $('#codigo-pass').value, doc = await Nube.entrar(puertaDoc, c); const key = await Cripto.entrar(doc, c); S.nombres = await Cripto.leer(key, doc.nombres); S.key = key; return abrirApp(); }
-    catch (x) { if (!malaClave(x)) { er.textContent = fallo(x); b.disabled = false; return; } fallos++; er.textContent = 'Ese código no es correcto.'; $('#codigo-pass').value = ''; await new Promise(r => setTimeout(r, Math.min(30000, 500 * 2 ** fallos))); b.disabled = false; }
+    catch (x) { if (!malaClave(x)) { er.textContent = fallo(x); b.disabled = false; return; } fallos++; er.textContent = 'Ese código no es correcto.'; const f = $('#f-entrar'); f.classList.remove('no'); void f.offsetWidth; f.classList.add('no'); $('#codigo-pass').value = ''; await new Promise(r => setTimeout(r, Math.min(30000, 500 * 2 ** fallos))); b.disabled = false; }
   };
   $('#b-olvido').onclick = () => cambiarCodigo();
 }
@@ -155,16 +156,22 @@ function pintar() {
   if (!S.key || $('#app').hidden) return;
   $('header').className = S.p; $('#b-quien span').textContent = nombre(S.p); $('#b-ajustes').toggleAttribute('aria-current', S.vista === 'ajustes');
   const sa = $('#s-anio'), ops = anios().map(y => `<option ${y === S.y ? 'selected' : ''}>${y}</option>`).join(''); if (sa.dataset.o !== ops) { sa.innerHTML = ops; sa.dataset.o = ops; } sa.hidden = S.vista === 'documentos' || S.vista === 'ajustes';
-  $('#nav').innerHTML = Object.entries(SEC).map(([k, [t, d]]) => `<button data-ir="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${icono(d)}<span>${t}</span></button>`).join('');
+  $('#nav').style.setProperty('--i', Object.keys(SEC).indexOf(S.vista)); $('#nav').classList.toggle('sin', !SEC[S.vista]);
+  const act = $('#nav [aria-current]')?.dataset.ir; if (act !== S.vista || !$('#nav').children.length) $('#nav').innerHTML = Object.entries(SEC).map(([k, [t, d]]) => `<button data-ir="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${icono(d)}<span>${t}</span></button>`).join('');
   const doc = S.vista === 'documentos', f = $('#b-mas'); f.hidden = !['inicio', 'nominas', 'documentos'].includes(S.vista); $('span', f).textContent = doc ? 'Documento' : 'Nómina';
   $('#vista').innerHTML = V[S.vista]();
 }
 const totalDe = (p, y) => {
-  const r = Calc.resumen(suyas(p, y), perfil(p), S.proy), f = fiscal(p, y);
+  const r = Calc.resumen(suyas(p, y), perfil(p), S.proy, fiscal(p, y).mesesFd), f = fiscal(p, y);
   return f.cert ? { ...r, bruto: f.bruto || 0, ss: f.ss || 0, retenido: f.ret || 0, cert: true, proyectado: false } : r;
 };
-const persona = (p, y) => { const t = totalDe(p, y), f = fiscal(p, y); return { bruto: t.bruto, ss: t.ss, retenido: t.retenido, sindicato: f.sindicato, plan: f.plan, otrasDed: f.otrasDed, otras6500: f.otras6500, edad: y - (perfil(p).nac || y), disc: perfil(p).disc }; };
-const huecos = (p, y) => { const m = new Set(suyas(p, y).filter(n => n.tipo === 'mensual').map(n => n.m)), fin = y < hoy.getFullYear() ? 12 : y > hoy.getFullYear() ? 0 : hoy.getMonth(); return m.size ? Array.from({ length: fin }, (_, i) => i + 1).filter(i => i > Math.min(...m) && !m.has(i)) : []; };
+const PAGA = { paro: 'Paro (SEPE)', trabajo: 'Otro trabajo', prestacion: 'Otra prestación (INSS, Fogasa…)' };
+const otrosPag = (p, y) => fiscal(p, y).pagadores || [];
+const persona = (p, y) => {
+  const t = totalDe(p, y), f = fiscal(p, y), o = otrosPag(p, y), s = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0), lab = o.filter(x => x.tipo === 'trabajo');
+  return { bruto: t.bruto + s(o, 'bruto'), ss: t.ss + s(o, 'ss'), retenido: t.retenido + s(o, 'ret'), laboral: t.bruto + s(lab, 'bruto'), ssLab: t.ss + s(lab, 'ss'), sindicato: f.sindicato, plan: f.plan, otrasDed: f.otrasDed, otras6500: f.otras6500, edad: y - (perfil(p).nac || y), disc: perfil(p).disc };
+};
+const huecos = (p, y) => { if (perfil(p).contrato === 'discontinuo') return []; const m = new Set(suyas(p, y).filter(n => n.tipo === 'mensual').map(n => n.m)), fin = y < hoy.getFullYear() ? 12 : y > hoy.getFullYear() ? 0 : hoy.getMonth(); return m.size ? Array.from({ length: fin }, (_, i) => i + 1).filter(i => i > Math.min(...m) && !m.has(i)) : []; };
 const filasConv = n => Calc.convenio(n, perfil(n.p));
 const lineaNomina = n => { const a = Calc.revisar(n, perfil(n.p)), c = (filasConv(n) || []).filter(f => f.dif < -2);
   return `<button data-nomina="${esc(n.id)}"><strong>${MES[n.m - 1]}${n.tipo === 'mensual' ? '' : ' · ' + TIPO[n.tipo]}</strong><strong class="num">${eur(n.liq)}</strong><span class="mut">${eur(n.dev)} brutos · IRPF ${n.irpfPct == null ? '—' : txt(n.irpfPct) + ' %'} · ${(n.files || []).length} ${(n.files || []).length === 1 ? 'captura' : 'capturas'}</span>${a.length || c.length ? `<span class="mal">${a.length ? 'Hay importes que no cuadran. ' : ''}${c.length ? 'Algo queda por debajo del convenio.' : ''}</span>` : ''}</button>`; };
@@ -176,7 +183,7 @@ const V = {
     if (S.listo.ajustes && !perfil(p).cat) avisos.push(['ajustes', 'Indica la categoría y el nivel para comparar con el convenio']);
     const mal = l.filter(n => Calc.revisar(n, perfil(p)).length).length; if (mal) avisos.push(['nominas', `Hay ${mal} ${mal === 1 ? 'nómina con importes que no cuadran' : 'nóminas con importes que no cuadran'}`]);
     const max = Math.max(1, ...MES.map((_, i) => de(i + 1)));
-    return `<div class="uno ${p}"><span>Neto cobrado en ${y}</span><b>${eur(l.reduce((a, n) => a + (n.liq || 0), 0))}</b></div>
+    return `<div class="uno ${p}"><span>Neto cobrado en ${y}</span><b data-cuenta="${l.reduce((a, n) => a + (n.liq || 0), 0)}">${eur(l.reduce((a, n) => a + (n.liq || 0), 0))}</b></div>
     ${l.length ? `<section><h2>Neto de cada mes</h2><div class="barras">${MES.map((m, i) => de(i + 1) ? `<div><i>${m.slice(0, 3)}</i><div class="pis"><span class="${p} num" style="min-width:${Math.max(4, de(i + 1) / max * 100)}%">${eur(de(i + 1))}</span></div></div>` : '').join('')}</div></section>`
     : `<section class="caja"><h2>Empieza por la última nómina</h2><p>Pulsa «+ Nómina» y adjunta una captura o el PDF. Copias los importes, la app comprueba que cuadran y quedan guardados por persona y fecha.</p></section>`}
     ${avisos.length ? `<section><h2>Pendiente</h2><div class="menu">${avisos.map(([v, t]) => `<button data-ir="${v}">${esc(t)}</button>`).join('')}</div></section>` : ''}`;
@@ -192,23 +199,29 @@ const V = {
     const sep = Calc.r2(R.a.resultado + R.b.resultado), hay = P.a.bruto && P.b.bruto, r = R[S.p], t = totalDe(S.p, y), f = fiscal(S.p, y), pf = perfil(S.p);
     const dice = v => v > 0 ? 'a pagar' : v < 0 ? 'a devolver' : 'sin diferencia', tipo = Calc.tipoRetencion(y, { ...P[S.p], ...op }), real = t.bruto ? Calc.r2(t.retenido / t.bruto * 100) : 0;
     const fila = (a, b, c = '') => `<tr class="${c}"><td>${a}</td><td>${b}</td></tr>`;
-    return `<div class="uno ${S.p}"><span>Declaración individual de ${y}</span><b>${t.bruto ? eur(Math.abs(r.resultado)) : '—'}</b><span>${t.bruto ? dice(r.resultado) : 'Añade una nómina para calcularla'}</span></div>
-    <label class="chk"><input type="checkbox" id="c-proy" ${S.proy ? 'checked' : ''}>Completar el año con una estimación</label>
+    const pg = otrosPag(S.p, y), ob = Calc.obligado([t.bruto, ...pg.map(x => x.bruto)], { plan: f.plan || 0 }), fd = pf.contrato === 'discontinuo';
+    const linea = (t1, t2, t3, at) => `<button ${at}><strong>${t1}</strong><strong class="num">${t2}</strong><span class="mut">${t3}</span></button>`;
+    return `<div class="uno ${S.p}"><span>Renta ${y} de ${esc(nombre(S.p))}, individual</span><b data-cuenta="${Math.abs(r.resultado)}">${r.bruto ? eur(Math.abs(r.resultado)) : '—'}</b><span>${r.bruto ? dice(r.resultado) : 'Añade una nómina para calcularla'}</span></div>
+    ${r.bruto ? `<button class="pri" id="b-borrador">Ver el borrador con sus casillas</button>
+    <section class="caja"><h3>${ob.si ? 'Tiene que presentarla' : 'No tiene obligación de presentarla'}</h3><p>${ob.porPlan ? 'Aplicar aportaciones a planes de pensiones obliga a declarar.' : `Suma ${eur(ob.total)} de ${ob.pagadores} ${ob.pagadores === 1 ? 'pagador' : 'pagadores'} y su límite es de ${eur(ob.limite)}${ob.resto > 1500 ? `, porque del segundo y siguientes cobra ${eur(ob.resto)}, más de 1.500 €` : ''}.`}${!ob.si && r.resultado < 0 ? ' Aun así le conviene, porque le sale a devolver.' : !ob.si && r.resultado > 0 ? ' Como le sale a pagar, no le conviene presentarla.' : ''}</p><p class="mut">Cuenta solo con las rentas del trabajo que hay en la app.</p></section>` : ''}
+    <section><h2>Quién le paga</h2><div class="lista">${linea('Menzies', eur(t.bruto), `${t.cert ? 'Según el certificado' : t.proyectado ? `${t.meses} ${t.meses === 1 ? 'mes guardado' : 'meses guardados'} y el resto estimado` : 'Según las nóminas guardadas'} · Retenido ${eur(t.retenido)}`, 'data-ir="nominas"')}
+      ${pg.map((x, k) => linea(esc(x.nombre || PAGA[x.tipo]), eur(x.bruto), `${x.nombre ? PAGA[x.tipo] + ' · ' : ''}Retenido ${eur(x.ret || 0)}`, `data-pag="${k}"`)).join('')}</div>
+      <button data-pag="nuevo">Añadir otro pagador</button>
+      ${fd && !pg.some(x => x.tipo === 'paro') ? '<p class="mut">Si ha cobrado el paro en los meses sin llamamiento, añade al SEPE con los importes de su certificado.</p>' : ''}</section>
+    ${fd && !f.cert && !f.mesesFd ? '<p class="mut">Al ser fijo discontinuo, solo se cuentan los meses guardados. Para estimar el resto, indica abajo cuántos meses trabajará.</p>' : `<label class="chk"><input type="checkbox" id="c-proy" ${S.proy ? 'checked' : ''}>${fd ? 'Completar los meses de trabajo previstos' : 'Completar el año con una estimación'}</label>`}
     ${y >= 2027 ? '<p class="mal">2027 es provisional: usa la deducción ya aprobada para 2027 y la escala vigente en 2026.</p>' : y < 2025 ? '<p class="mal">Los parámetros de la app son de 2025 en adelante. Este año es solo orientativo.</p>' : ''}
-    ${hay ? `<section class="caja"><h3>${J.resultado < sep ? `Junto con ${esc(nombre(S.p === 'a' ? 'b' : 'a'))}, la conjunta` : ''}${J.resultado < sep ? ` saldría mejor por ${eur(sep - J.resultado)}` : `Por separado sale mejor por ${eur(J.resultado - sep)}`}</h3><p>Por separado: ${eur(Math.abs(sep))} ${dice(sep)} entre los dos. Conjunta: ${eur(Math.abs(J.resultado))} ${dice(J.resultado)}. La conjunta exige estar casados.</p></section>` : ''}
-    
     <div class="dos" style="display:grid;gap:24px"><section><h2>Cómo sale la cuenta</h2><p class="mut">${t.cert ? 'Con el certificado de retenciones.' : t.proyectado ? `Con ${t.meses} ${t.meses === 1 ? 'mes guardado' : 'meses guardados'} y el resto estimado.` : 'Con las nóminas guardadas.'}</p>
     <table>${fila('Bruto anual', eur(r.bruto))}${fila('Seguridad Social', eur(-r.ss))}${r.sindicato ? fila('Cuota sindical', eur(-r.sindicato)) : ''}${fila('Gastos deducibles', eur(-r.gastos))}${r.reduccion ? fila('Reducción por trabajo', eur(-r.reduccion)) : ''}${r.plan ? fila('Plan de pensiones', eur(-r.plan)) : ''}${fila('Base liquidable', eur(r.base))}${fila('Cuota estatal', eur(r.cuotaE))}${fila('Cuota de Andalucía', eur(r.cuotaA))}${r.otrasDed ? fila('Otras deducciones', eur(-r.otrasDed)) : ''}${r.ded ? fila('Deducción por rentas bajas', eur(-r.ded)) : ''}${fila('IRPF del año', eur(r.cuota))}${fila('Ya retenido', eur(-r.retenido))}${fila(r.resultado >= 0 ? 'A pagar' : 'A devolver', eur(Math.abs(r.resultado)), 'tot')}</table>
-    ${r.bruto ? `<p>Te retienen un ${txt(real)} % de media. El algoritmo general daría en torno a un ${txt(tipo)} % con estos datos.</p>` : ''}<p class="mut">Mínimos aplicados: ${eur(r.minE)} estatal y ${eur(r.minA)} andaluz. Es una estimación: el borrador de Hacienda es el que vale.</p></section>
+    ${r.bruto && !pg.length ? `<p>Se le retiene un ${txt(real)} % de media. El algoritmo general daría en torno a un ${txt(tipo)} % con estos datos.</p>` : ''}<p class="mut">Mínimos aplicados: ${eur(r.minE)} estatal y ${eur(r.minA)} andaluz. Es una estimación: el borrador de Hacienda es el que vale.</p></section>
     <section><details id="d-datos" ${S.datos ? 'open' : ''}><summary><b>Ajustar con hijos, deducciones o certificado</b></summary><form id="f-fiscal" class="campos">
       <label>Hijos a cargo<input id="i-hijos" inputmode="numeric" value="${txt(h.hijos)}"></label><label>De ellos, menores de 3<input id="i-men3" inputmode="numeric" value="${txt(h.menores3)}"></label>
-      <label>Cuota sindical al año<input id="i-sind" inputmode="decimal" value="${txt(f.sindicato)}"></label><label>Aportación a pensiones<input id="i-plan" inputmode="decimal" value="${txt(f.plan)}"></label><label>Otras deducciones, en euros de cuota<input id="i-otrasd" inputmode="decimal" value="${txt(f.otrasDed)}"></label>
-      <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-6500" ${f.otras6500 ? 'checked' : ''}>Tiene otras rentas de más de 6.500 €</label>
-      <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-cert" ${f.cert ? 'checked' : ''}>Usar el certificado de retenciones en vez de las nóminas</label>
+      ${fd ? `<label>Meses de trabajo previstos en ${y}<input id="i-fd" inputmode="numeric" value="${txt(f.mesesFd)}"></label>` : ''}<label>Cuota sindical al año<input id="i-sind" inputmode="decimal" value="${txt(f.sindicato)}"></label><label>Aportación a pensiones<input id="i-plan" inputmode="decimal" value="${txt(f.plan)}"></label><label>Deducciones de Andalucía, en euros<input id="i-otrasd" inputmode="decimal" value="${txt(f.otrasDed)}"></label>
+      <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-6500" ${f.otras6500 ? 'checked' : ''}>Tiene más de 6.500 € de rentas que no son del trabajo</label>
+      <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="i-cert" ${f.cert ? 'checked' : ''}>Usar el certificado de Menzies en vez de las nóminas</label>
       <label>Bruto del certificado<input id="i-cb" inputmode="decimal" value="${txt(f.bruto)}"></label><label>Seguridad Social<input id="i-cs" inputmode="decimal" value="${txt(f.ss)}"></label><label>Retenciones<input id="i-cr" inputmode="decimal" value="${txt(f.ret)}"></label>
       <button class="pri" style="grid-column:1/-1">Guardar y recalcular</button></form></details>
-      <details><summary><b>Deducciones de Andalucía que conviene mirar</b></summary><ul style="padding-left:20px"><li>Alquiler de la vivienda habitual, con requisitos de edad y renta.</li><li>Gastos educativos de los hijos.</li><li>Nacimiento o adopción, y familia numerosa.</li><li>Enfermedad celíaca, gimnasio o deporte, y gastos veterinarios.</li><li>Defensa jurídica en asuntos laborales.</li></ul><p class="mut">Comprueba los requisitos en el <a href="https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/irpf-2025/presentacion.html" target="_blank" rel="noopener">manual de la Agencia Tributaria</a> y suma el importe en «Otras deducciones».</p></details></section></div>
-    <p class="mut">Obligación de declarar en la Renta 2025: más de 22.000 € con un solo pagador, o más de 15.876 € si el segundo y los demás suman más de 1.500 €. El límite de dos pagadores para ${y >= 2026 ? y : 2026} debe confirmarse en la Agencia Tributaria.</p>`;
+      <details><summary><b>Deducciones de Andalucía que conviene mirar</b></summary><ul style="padding-left:20px"><li>Alquiler de la vivienda habitual, con requisitos de edad y renta.</li><li>Gastos educativos de los hijos.</li><li>Nacimiento o adopción, y familia numerosa.</li><li>Enfermedad celíaca, gimnasio o deporte, y gastos veterinarios.</li><li>Defensa jurídica en asuntos laborales.</li></ul><p class="mut">Comprueba los requisitos en el <a href="https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/irpf-2025/presentacion.html" target="_blank" rel="noopener">manual de la Agencia Tributaria</a> y suma el importe en «Deducciones de Andalucía».</p></details></section></div>
+    ${hay ? `<details><summary><b>Comparar con la declaración conjunta</b></summary><p>${J.resultado < sep ? `Si estáis casados, la conjunta saldría mejor por ${eur(sep - J.resultado)}.` : `Por separado sale mejor por ${eur(J.resultado - sep)}.`} Por separado: ${eur(Math.abs(sep))} ${dice(sep)} entre los dos. Conjunta: ${eur(Math.abs(J.resultado))} ${dice(J.resultado)}.</p></details>` : ''}`;
   },
   convenio() {
     const y = S.y, pf = perfil(S.p), T = Calc.tablaDe(y, pf), j = (pf.jornada || 100) / 100, l = suyas(S.p, y).map(n => [n, filasConv(n)]).filter(x => x[1]?.length);
@@ -237,7 +250,7 @@ const V = {
       <label>Nivel de progresión<select id="ni-${p}" name="nivel">${[1, 2, 3, 4, 5, 6, 7].map(i => `<option ${f.nivel === i ? 'selected' : ''}>${i}</option>`).join('')}</select></label>
       <label>Jornada, en %<input id="j-${p}" name="jornada" inputmode="decimal" value="${txt(f.jornada ?? 100)}"></label>
       <label>Pagas<select id="pa-${p}" name="pagas"><option ${f.pagas !== 12 ? 'selected' : ''}>14</option><option ${f.pagas === 12 ? 'selected' : ''}>12</option></select></label>
-      <label>Contrato<select id="c-${p}" name="contrato"><option value="indefinido">Indefinido</option><option value="temporal" ${f.contrato === 'temporal' ? 'selected' : ''}>Temporal</option></select></label>
+      <label>Contrato<select id="c-${p}" name="contrato"><option value="indefinido">Indefinido</option><option value="discontinuo" ${f.contrato === 'discontinuo' ? 'selected' : ''}>Fijo discontinuo (FD)</option><option value="temporal" ${f.contrato === 'temporal' ? 'selected' : ''}>Temporal</option></select></label>
       <label>Discapacidad<select id="d-${p}" name="disc">${[[0, 'No'], [33, '33 % o más'], [65, '65 % o más']].map(([v, t]) => `<option value="${v}" ${f.disc === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><button class="pri">Guardar</button></form>`; }).join('')}</div>
       <section><h3>Más opciones</h3><div class="menu"><button id="b-csv">Exportar las nóminas a Excel</button><button id="b-codigo">Cambiar el código</button><button id="b-cerrar">Bloquear la app</button></div>
       <p class="mut">Todo se cifra con vuestro código antes de guardarse. La app se bloquea tras 15 minutos sin uso. El código solo se cambia con la llave de recuperación.</p>
@@ -330,6 +343,56 @@ hoja.addEventListener('click', async e => {
   else if (b.id === 'h-borrar2') { b.disabled = true; const { d, clase } = H; try { await db.doc(`${clase === 'nomina' ? 'nominas' : 'documentos'}/${d.id}`).delete(); for (const a of d.files || []) await quitar(a); cerrarHoja(true); avisar('Borrado'); } catch (x) { $('#h-err').textContent = fallo(x); b.disabled = false; } }
 });
 
+// ---------- Pagadores y borrador de la renta ----------
+function hojaPagador(k) {
+  const p = S.p, y = S.y, l = otrosPag(p, y), x = l[k] || { tipo: l.some(q => q.tipo === 'paro') ? 'trabajo' : 'paro' };
+  H = { clase: 'pagador', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = `<form class="hoja" id="f-pag" novalidate><div class="barra ${p}"><h2>${l[k] ? 'Pagador' : 'Añadir pagador'}</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div>
+  <p>Copia los importes de ${y} de su certificado de retenciones. El del SEPE se descarga en su sede electrónica.</p>
+  <label>Tipo<select id="pg-tipo">${opt(PAGA, x.tipo)}</select></label><label>Nombre, si quieres distinguirlo<input id="pg-nombre" maxlength="40" value="${esc(x.nombre)}"></label>
+  <div class="campos"><label>Importe íntegro<input id="pg-bruto" inputmode="decimal" value="${txt(x.bruto)}"></label><label>Seguridad Social a su cargo<input id="pg-ss" inputmode="decimal" value="${txt(x.ss)}"></label><label>IRPF retenido<input id="pg-ret" inputmode="decimal" value="${txt(x.ret)}"></label></div>
+  ${l[k] ? '<button type="button" class="pel" id="pg-borrar">Quitar pagador</button>' : ''}<div class="pie"><p id="h-err" class="mal" role="alert"></p><button class="pri" id="h-ok">Guardar</button></div></form>`;
+  const pon = async nuevos => { const b = $('#h-ok'); b.disabled = true; try { await ajuste(`fiscal_${p}_${y}`, { ...fiscal(p, y), pagadores: nuevos }); cerrarHoja(true); pintar(); avisar('Guardado'); } catch (e) { b.disabled = false; $('#h-err').textContent = fallo(e); } };
+  $('#f-pag').onsubmit = e => { e.preventDefault(); const v = i => num($('#pg-' + i).value), d = { tipo: $('#pg-tipo').value, nombre: $('#pg-nombre').value.trim(), bruto: v('bruto'), ss: v('ss') || 0, ret: v('ret') || 0 };
+    if (!(d.bruto > 0)) return $('#h-err').textContent = 'Pon el importe íntegro.'; if (d.ss < 0 || d.ret < 0 || d.ss + d.ret > d.bruto) return $('#h-err').textContent = 'La Seguridad Social y el IRPF no pueden superar el importe íntegro.';
+    const n = [...l]; l[k] ? n[k] = d : n.push(d); pon(n); };
+  if (l[k]) $('#pg-borrar').onclick = () => pon(l.filter((_, i) => i !== +k));
+  if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0;
+}
+// Casillas del modelo 100 de 2025 (Orden HAC/277/2026, BOE-A-2026-7041)
+function casillas(p, y) {
+  const h = hogar(y), r = Calc.irpf(y, [persona(p, y)], { hijos: h.hijos || 0, menores3: h.menores3 || 0 }), R = Calc.r2, liqA = R(r.cuotaA - r.otrasDed);
+  return { r, grupos: [
+    ['Rendimientos del trabajo', [['0003', 'Retribuciones dinerarias', r.bruto], ['0012', 'Total ingresos íntegros', r.bruto], ['0013', 'Cotizaciones a la Seguridad Social', r.ss], ['0014', 'Cuotas a sindicatos', r.sindicato], ['0017', 'Rendimiento neto previo', r.previo], ['0019', 'Otros gastos deducibles', r.gastosBase], ['0021', 'Incremento por discapacidad', R(r.gastos - r.gastosBase)], ['0022', 'Rendimiento neto', r.neto], ['0023', 'Reducción por rendimientos del trabajo', r.reduccion], ['0025', 'Rendimiento neto reducido', r.reducido]]],
+    ['Bases y mínimos', [['0435', 'Base imponible general', r.reducido], ['0492', 'Reducción por planes de pensiones', r.plan], ['0505', 'Base liquidable general', r.base], ['0519', 'Mínimo personal y familiar, estatal', r.minE], ['0520', 'Mínimo personal y familiar, andaluz', r.minA]]],
+    ['Impuesto', [['0545', 'Cuota íntegra estatal', r.cuotaE], ['0546', 'Cuota íntegra autonómica', r.cuotaA], ['0564', 'Deducciones de Andalucía', r.otrasDed], ['0570', 'Cuota líquida estatal', r.cuotaE], ['0571', 'Cuota líquida autonómica', liqA], ['0587', 'Cuota líquida total', R(r.cuotaE + liqA)], ['0414', 'Deducción por rendimientos del trabajo', r.ded], ['0595', 'Cuota resultante', r.cuota]]],
+    ['Resultado', [['0596', 'Retenciones del trabajo', r.retenido], ['0609', 'Total pagos a cuenta', r.retenido], ['0610', 'Cuota diferencial', r.resultado], ['0670', 'Resultado de la declaración', r.resultado]]]
+  ].map(([t, l]) => [t, l.filter(([c, , v]) => v || !['0014', '0021', '0492', '0564', '0414'].includes(c))]) };
+}
+function hojaBorrador() {
+  const p = S.p, y = S.y, { r, grupos } = casillas(p, y), t = totalDe(p, y), o = otrosPag(p, y); H = { clase: 'borrador', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = `<div class="hoja"><div class="barra ${p}"><h2>Borrador ${y}</h2><button type="button" id="h-cerrar" class="plano">Cerrar</button></div>
+  <div class="uno"><span>${esc(nombre(p))}, declaración individual</span><b>${eur(Math.abs(r.resultado))}</b><span>${r.resultado > 0 ? 'a pagar' : r.resultado < 0 ? 'a devolver' : 'sin diferencia'}</span></div>
+  ${t.proyectado ? '<p class="mal">Incluye meses estimados. Para presentarla, usa los importes de los certificados.</p>' : ''}
+  <section><h3>Pagadores</h3><div class="scroll"><table><thead><tr><th>Pagador</th><th>Íntegro</th><th>Seg. Social</th><th>Retenido</th></tr></thead><tbody>${[{ nombre: 'Menzies', bruto: t.bruto, ss: t.ss, ret: t.retenido }, ...o].filter(x => x.bruto).map(x => `<tr><td>${esc(x.nombre || PAGA[x.tipo])}</td><td>${eur(x.bruto)}</td><td>${eur(x.ss || 0)}</td><td>${eur(x.ret || 0)}</td></tr>`).join('')}</tbody></table></div></section>
+  ${grupos.map(([g, l]) => `<section><h3>${g}</h3><table class="cas"><tbody>${l.map(([c, n, v]) => `<tr class="${c === '0670' ? 'tot' : ''}"><td><span class="mut">${c}</span></td><td>${n}</td><td>${eur(v)}</td></tr>`).join('')}</tbody></table></section>`).join('')}
+  <p class="mut">Los números son las casillas del modelo 100 de la Renta 2025${y > 2025 ? `. Los de ${y} pueden cambiar cuando se publique su modelo` : ''}. Solo incluye rentas del trabajo: revisa aparte cuentas, vivienda, alquileres o ventas.</p>
+  <p>Este borrador no se presenta. Sirve para compararlo con el oficial en <a href="https://sede.agenciatributaria.gob.es/Sede/Renta.html" target="_blank" rel="noopener">la web de la Agencia Tributaria</a>.</p>
+  <div class="pie"><button class="pri" id="bo-pdf">Imprimir o guardar en PDF</button></div></div>`;
+  $('#bo-pdf').onclick = () => print(); if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0;
+}
+
+// ---------- Movimiento ----------
+const quieto = matchMedia('(prefers-reduced-motion: reduce)');
+const suave = fn => { if (quieto.matches || !document.startViewTransition || document.hidden) return fn(); document.startViewTransition(fn).finished.catch(() => {}); };
+function animarVista(dir = 0) {
+  if (quieto.matches) return; const v = $('#vista'); v.style.setProperty('--dir', dir); v.classList.remove('entra'); void v.offsetWidth; v.classList.add('entra');
+  clearTimeout(animarVista.t); animarVista.t = setTimeout(() => v.classList.remove('entra'), 1100);
+  const b = $('[data-cuenta]', v), fin = +b?.dataset.cuenta; if (!fin) return; const final = b.textContent, t0 = performance.now();
+  b.setAttribute('aria-label', final); const paso = t => { if (!b.isConnected) return; const k = Math.min(1, (t - t0) / 700); b.textContent = k < 1 ? eur(fin * (1 - (1 - k) ** 4)) : final; if (k < 1) requestAnimationFrame(paso); }; requestAnimationFrame(paso);
+}
+function ir(v) { const o = Object.keys(SEC), a = o.indexOf(S.vista), b = o.indexOf(v); S.vista = v; pintar(); scrollTo(0, 0); animarVista(a < 0 || b < 0 || a === b ? 0 : Math.sign(b - a)); }
+
 // ---------- Acciones de la página ----------
 function csv() {
   const c = ['p', 'y', 'm', 'tipo', 'dev', 'ss', 'irpfPct', 'irpf', 'ded', 'liq', 'baseIrpf', 'baseCC', 'baseCP'], q = v => { v = String(v ?? ''); if (/^[=+@-]/.test(v) && isNaN(num(v))) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
@@ -338,19 +401,19 @@ function csv() {
 }
 $('#app').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
-  if (D.ir) { S.vista = D.ir; pintar(); scrollTo(0, 0); } else if (b.id === 'b-quien') portada(); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
+  if (D.ir) ir(D.ir); else if (D.pag) hojaPagador(D.pag); else if (b.id === 'b-borrador') hojaBorrador(); else if (b.id === 'b-quien') suave(() => portada(S.p)); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
   else if (b.id === 'b-mas' && S.vista === 'documentos') abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
   else if (b.id === 'b-mas') { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
   else if (D.nomina) abrirHoja('nomina', S.nominas.find(n => n.id === D.nomina)); else if (D.doc) abrirHoja('documento', S.documentos.find(n => n.id === D.doc));
   else if (b.id === 'b-csv') csv();
 });
-$('#s-anio').addEventListener('change', e => { S.y = +e.target.value; pintar(); });
+$('#s-anio').addEventListener('change', e => { S.y = +e.target.value; pintar(); animarVista(); });
 $('#vista').addEventListener('toggle', e => { if (e.target.id === 'd-datos') S.datos = e.target.open; }, true);
 $('#vista').addEventListener('change', e => { if (e.target.id === 'c-proy') { S.proy = e.target.checked; pintar(); } });
 $('#vista').addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, v = id => num($('#' + id).value), b = $('.pri', f); b.disabled = true;
   try {
-    if (f.id === 'f-fiscal') { const h = { hijos: v('i-hijos') || 0, menores3: v('i-men3') || 0 }, x = { sindicato: v('i-sind'), plan: v('i-plan'), otrasDed: v('i-otrasd'), otras6500: $('#i-6500').checked, cert: $('#i-cert').checked, bruto: v('i-cb'), ss: v('i-cs'), ret: v('i-cr') }; await ajuste('hogar_' + S.y, h); await ajuste('fiscal_' + S.p + '_' + S.y, x); }
+    if (f.id === 'f-fiscal') { const h = { hijos: v('i-hijos') || 0, menores3: v('i-men3') || 0 }, x = { ...fiscal(S.p, S.y), mesesFd: $('#i-fd') ? v('i-fd') : fiscal(S.p, S.y).mesesFd ?? null, sindicato: v('i-sind'), plan: v('i-plan'), otrasDed: v('i-otrasd'), otras6500: $('#i-6500').checked, cert: $('#i-cert').checked, bruto: v('i-cb'), ss: v('i-cs'), ret: v('i-cr') }; await ajuste('hogar_' + S.y, h); await ajuste('fiscal_' + S.p + '_' + S.y, x); }
     else { const p = f.dataset.quien, o = Object.fromEntries(new FormData(f)); await ajuste('perfil_' + p, { nac: num(o.nac), cat: o.cat, nivel: +o.nivel || 1, jornada: num(o.jornada) || 100, pagas: +o.pagas, contrato: o.contrato, disc: +o.disc }); }
     document.activeElement?.blur(); avisar('Guardado'); pintar();
   } catch (x) { avisar(fallo(x)); b.disabled = false; }
