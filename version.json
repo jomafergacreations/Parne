@@ -1,4 +1,5 @@
 [
+  {"v": 9, "fecha": "30/12/2026", "cambios": ["Vacaciones pendientes del año anterior, y días que le tocan a cada uno en el año."]},
   {"v": 8, "fecha": "30/12/2026", "cambios": ["Vacaciones de los dos en un calendario, con el periodo de cese y aviso cuando no coinciden.", "Calculadora de IRPF con el algoritmo oficial de la Agencia Tributaria.", "Vida laboral, leída del informe de la Seguridad Social.", "«Ver» abre las páginas a pantalla completa, con más nitidez y zoom.", "Animaciones más cuidadas y un menú «Más» con Convenio, Documentos y Ajustes."]},
   {"v": 7, "fecha": "30/12/2026", "cambios": ["Las nóminas con contraseña se abren solas con el DNI de cada persona.", "La app lee los importes de la nómina y los rellena para que los reviséis.", "Al añadir un contrato, propone sus datos para la información de cada uno.", "También lee fotos y capturas."]},
   {"v": 6, "fecha": "30/12/2026", "cambios": ["Corregidos los restos de imagen que aparecían al elegir un nombre."]},

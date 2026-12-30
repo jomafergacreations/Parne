@@ -268,6 +268,10 @@ const HOY = () => { const h = new Date(); return `${h.getFullYear()}-${String(h.
 const dmy = f => (f || '').split('-').reverse().join('/'), corta = f => { const [, m, d] = f.split('-'); return `${+d} ${MES[m - 1].slice(0, 3).toLowerCase()}`; };
 const vida = p => ({ tramos: [], ...S.ajustes['vida_' + p] });
 const todasVac = p => S.ajustes['vac_' + p]?.l || [];
+// Días laborables disponibles: los del año (24 por convenio, o los que se indiquen) más los pendientes del anterior
+const cupo = (p, y) => { const d = S.ajustes['vac_' + p]?.dias?.[y] || {}, propios = d.propios ?? 24, previos = d.previos || 0; return { propios, previos, total: propios + previos, puesto: d.previos != null }; };
+const gastados = (p, y) => vacs(p, y).filter(x => x.tipo === 'vac').reduce((a, x) => { const de = x.de < `${y}-01-01` ? `${y}-01-01` : x.de, fin = x.a > `${y}-12-31` ? `${y}-12-31` : x.a, t = Fechas.laborables(x.de, x.a); return a + (de === x.de && fin === x.a || !t ? x.lab || 0 : Math.round((x.lab || 0) * Fechas.laborables(de, fin) / t)); }, 0);
+const sobran = (p, y) => vacs(p, y).some(x => x.tipo === 'vac') ? Math.max(0, cupo(p, y).total - gastados(p, y)) : null;
 const vacs = (p, y) => todasVac(p).filter(x => x.de.slice(0, 4) <= y && x.a.slice(0, 4) >= y).sort((a, b) => a.de.localeCompare(b.de));
 // null si coinciden, o si la otra persona aún no ha puesto vacaciones ese año. El cese de la otra persona cuenta como tiempo libre
 const noCuadra = (x, p) => { const o = p === 'a' ? 'b' : 'a', y = +x.de.slice(0, 4), l = [...new Set([...vacs(o, y), ...vacs(o, +x.a.slice(0, 4))])]; if (!l.length) return null; const c = Fechas.coincide(x, l); return c.todo ? null : c; };
@@ -364,10 +368,11 @@ const V = {
     <section><button data-vida="nuevo">Añadir un periodo a mano</button>${l.length ? `<p class="mut">Los periodos que se pisan se cuentan una sola vez.${v.total ? ` El informe${v.emitido ? ' del ' + dmy(v.emitido) : ''} decía ${v.total.toLocaleString('es-ES')} días.` : ''} El dato que vale es el del informe oficial.</p>` : ''}</section>`;
   },
   vacaciones() {
-    const p = S.p, y = S.y, o = p === 'a' ? 'b' : 'a', l = vacs(p, y), otras = vacs(o, y), vac = l.filter(x => x.tipo === 'vac'), usados = vac.reduce((a, x) => a + (x.lab || 0), 0), fd = perfil(p).contrato === 'discontinuo';
+    const p = S.p, y = S.y, o = p === 'a' ? 'b' : 'a', l = vacs(p, y), otras = vacs(o, y), c = cupo(p, y), usados = gastados(p, y), fd = perfil(p).contrato === 'discontinuo';
     const marca = { a: { vac: new Set(), cese: new Set() }, b: { vac: new Set(), cese: new Set() } }; for (const q of ['a', 'b']) for (const t of ['vac', 'cese']) marca[q][t] = Fechas.conjunto(vacs(q, y).filter(x => x.tipo === t));
     const hoyK = Fechas.n(HOY()), item = (x, q) => { const m = x.tipo === 'vac' && noCuadra(x, q); return `<strong>${x.tipo === 'cese' ? 'Cese' : 'Vacaciones'}</strong><span>${Fechas.dias(x.de, x.a)} días</span><span class="mut">${corta(x.de)} – ${corta(x.a)}${x.tipo === 'vac' ? ` · ${x.lab ?? 0} laborables` : ''}</span>${m ? `<span class="mal">${m.dias ? `Coinciden ${m.dias} de ${m.total} días` : 'No coinciden'} con las de ${esc(nombre(q === 'a' ? 'b' : 'a'))}</span>` : ''}`; };
-    return `<div class="uno ${p}"><span>Vacaciones de ${esc(nombre(p))} en ${y}</span><b class="medio">${usados} de 24 días</b><span>${usados > 24 ? 'Se pasa de los días laborables del convenio' : `Le quedan ${24 - usados} días laborables`}${fd ? ', si trabaja el año completo' : ''}</span></div>
+    return `<div class="uno ${p}"><span>Vacaciones de ${esc(nombre(p))} en ${y}</span><b class="medio">${usados} de ${c.total} días</b><span>${usados > c.total ? `Se pasa en ${usados - c.total} ${usados - c.total === 1 ? 'día' : 'días'}` : `Le quedan ${c.total - usados} días laborables`}${fd && c.propios === 24 ? ', si trabaja el año completo' : ''}</span>${c.previos ? `<span>Incluye ${c.previos} de ${y - 1}${usados < c.previos ? `, de los que faltan ${c.previos - usados} por gastar` : ', ya gastados'}</span>` : ''}</div>
+    <button data-cupo="1" class="cupo">${c.previos ? 'Cambiar los días disponibles' : `Añadir días pendientes de ${y - 1}`}</button>
     <section><h2>Sus fechas</h2>${l.length ? `<div class="lista">${l.map(x => `<button data-vac="${x.id}">${item(x, p)}</button>`).join('')}</div>` : '<p>Todavía no hay ninguna. Pulsa «+ Vacaciones» o un día del calendario.</p>'}</section>
     ${otras.length ? `<section><h2>Las de ${esc(nombre(o))}</h2><div class="lista">${otras.map(x => `<div class="it">${item(x, o)}</div>`).join('')}</div></section>` : ''}
     <section><h2>Calendario</h2><p class="leyenda"><span><i class="a"></i>${esc(nombre('a'))}</span><span><i class="b"></i>${esc(nombre('b'))}</span><span><i class="ab"></i>Los dos</span>${marca.a.cese.size || marca.b.cese.size ? '<span><i class="ce"></i>Cese</span>' : ''}</p>
@@ -574,7 +579,7 @@ function hojaVac(id, dia) {
     $('#va-choque').hidden = true; $('#h-ok').hidden = false; $('#h-err').textContent = ''; if (e) hojaSucia = true;
   };
   mira(); $('#f-vac').addEventListener('input', mira);
-  const pon = n => guardaHoja(() => ajuste('vac_' + p, { l: [...todasVac(p).filter(z => z.id !== n.id), n] }));
+  const pon = n => guardaHoja(() => ajuste('vac_' + p, { ...S.ajustes['vac_' + p], l: [...todasVac(p).filter(z => z.id !== n.id), n] }));
   $('#f-vac').onsubmit = e => {
     e.preventDefault(); const n = lee(), er = $('#h-err');
     if (!Fechas.vale(n.de) || !Fechas.vale(n.a)) return er.textContent = 'Pon el primer y el último día.'; if (n.a < n.de) return er.textContent = 'El último día es anterior al primero.'; if (Fechas.dias(n.de, n.a) > 366) return er.textContent = 'Son más de un año. Revisa las fechas.';
@@ -584,7 +589,16 @@ function hojaVac(id, dia) {
     const k = $('#va-choque'), suyas = vacs(o, +n.de.slice(0, 4)); k.innerHTML = `<h3>Estas vacaciones no coinciden con las de ${esc(nombre(o))}</h3><p>${c.dias ? `Solo coinciden ${c.dias} de ${c.total} días. ` : ''}${esc(nombre(o))} tiene ${suyas.map(z => `${z.tipo === 'cese' ? 'el cese' : 'vacaciones'} del ${corta(z.de)} al ${corta(z.a)}`).join(', ')}. ¿Quieres ponerlas en esas fechas de todos modos?</p><div class="fila"><button type="button" class="pri" id="va-si">Sí, ponerlas ahí</button><button type="button" id="va-no">Cambiar fechas</button></div>`;
     k.hidden = false; $('#h-ok').hidden = true; k.scrollIntoView({ block: 'nearest', behavior: quieto.matches ? 'auto' : 'smooth' }); $('#va-si').onclick = () => pon(n); $('#va-no').onclick = () => { mira(); $('#va-de').focus(); };
   };
-  if (viejo) $('#va-borrar').onclick = () => guardaHoja(() => ajuste('vac_' + p, { l: todasVac(p).filter(z => z.id !== x.id) }), 'Quitado');
+  if (viejo) $('#va-borrar').onclick = () => guardaHoja(() => ajuste('vac_' + p, { ...S.ajustes['vac_' + p], l: todasVac(p).filter(z => z.id !== x.id) }), 'Quitado');
+  abreHoja();
+}
+function hojaCupo() {
+  const p = S.p, y = S.y, c = cupo(p, y), s = sobran(p, y - 1); H = { clase: 'cupo', pags: [] }; hojaSucia = false;
+  hoja.innerHTML = marcoHoja('f-cupo', p, `Días de ${y}`, `<label>Días laborables pendientes de ${y - 1}<input id="cu-prev" inputmode="numeric" value="${c.puesto ? c.previos : ''}"></label>${s ? `<div class="fila"><button type="button" id="cu-usa">Poner los ${s} que quedan</button></div><p class="mut">Es lo que sobra en ${y - 1} según las fechas guardadas en la app.</p>` : ''}
+  <label>Días laborables que le tocan en ${y}<input id="cu-prop" inputmode="numeric" value="${c.propios}"></label><p class="mut">Son 24 por año completo según el convenio. Si trabaja menos meses, pon los que le correspondan.</p><p class="mut">Confirma con la empresa que los días pendientes se pueden gastar en ${y} y hasta cuándo.</p>`);
+  $('#f-cupo').oninput = () => hojaSucia = true; if (s) $('#cu-usa').onclick = () => { $('#cu-prev').value = s; hojaSucia = true; };
+  $('#f-cupo').onsubmit = e => { e.preventDefault(); const a = num($('#cu-prev').value) ?? 0, b = num($('#cu-prop').value) ?? 24; if (![a, b].every(n => Number.isInteger(n) && n >= 0 && n <= 60)) return $('#h-err').textContent = 'Pon días enteros, entre 0 y 60.';
+    const v = S.ajustes['vac_' + p] || {}; guardaHoja(() => ajuste('vac_' + p, { l: [], ...v, dias: { ...v.dias, [y]: { propios: b, previos: a } } })); };
   abreHoja();
 }
 // Al entrar, avisa una vez de las vacaciones de la otra persona que no coinciden con las propias
@@ -690,7 +704,7 @@ function csv() {
 $('#app').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
   if (D.ir) ir(D.ir); else if (D.pag) hojaPagador(D.pag); else if (b.id === 'b-borrador') hojaBorrador(); else if (b.id === 'b-quien') pasar(S.p, 'header', () => portada(S.p), `[data-entra=${S.p}]`); else if (b.id === 'b-cerrar') bloquear(); else if (b.id === 'b-codigo') bloquear(() => cambiarCodigo());
-  else if (b.id === 'b-mas' && S.vista === 'vacaciones') hojaVac(); else if (D.vac) hojaVac(D.vac); else if (D.dia) hojaVac(null, D.dia); else if (D.vida) hojaVida(D.vida);
+  else if (b.id === 'b-mas' && S.vista === 'vacaciones') hojaVac(); else if (D.cupo) hojaCupo(); else if (D.vac) hojaVac(D.vac); else if (D.dia) hojaVac(null, D.dia); else if (D.vida) hojaVida(D.vida);
   else if (b.id === 'b-mas' && S.vista === 'documentos') abrirHoja('documento', { p: S.p, tipo: 'contrato', fecha: '', titulo: '' });
   else if (b.id === 'b-mas') { const h = new Date(); abrirHoja('nomina', { p: S.p, m: h.getMonth() + 1, y: h.getFullYear(), tipo: 'mensual', dias: 30, conceptos: [] }); }
   else if (D.nomina) abrirHoja('nomina', S.nominas.find(n => n.id === D.nomina)); else if (D.doc) abrirHoja('documento', S.documentos.find(n => n.id === D.doc));
